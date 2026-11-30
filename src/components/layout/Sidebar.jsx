@@ -1,7 +1,35 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { User, Book, Calendar, MessageSquare, Anchor, Power, ShieldCheck } from 'lucide-react';
+import {
+    User,
+    Book,
+    Calendar,
+    MessageSquare,
+    FileText,
+    FileCheck2,
+    Anchor,
+    Power,
+    ShieldCheck,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+
+const MENU_BY_ROLE = {
+    STUDENT: [
+        { id: '/app', icon: User, label: 'Mi Tablero' },
+        { id: '/app/inscripciones', icon: Book, label: 'Inscripción' },
+        { id: '/app/horario', icon: Calendar, label: 'Mi Horario' },
+        { id: '/app/aula-virtual', icon: MessageSquare, label: 'Aula Virtual' },
+        { id: '/app/documentos', icon: FileText, label: 'Documentos' },
+    ],
+    ADMIN: [
+        { id: '/app/admin-panel', icon: ShieldCheck, label: 'Panel Admin', badge: 'Admin' },
+        { id: '/verificar', icon: FileCheck2, label: 'Verificar Doc.' },
+    ],
+    TEACHER: [
+        { id: '/app', icon: User, label: 'Mi Tablero', badge: 'Docente' },
+        { id: '/app/aula-virtual', icon: MessageSquare, label: 'Aula Virtual' },
+    ],
+};
 
 const Sidebar = ({ isSidebarOpen }) => {
     const location = useLocation();
@@ -13,20 +41,8 @@ const Sidebar = ({ isSidebarOpen }) => {
         navigate('/auth');
     };
 
-    const navItems = [
-        { id: '/app', icon: User, label: 'Mi Tablero' },
-        { id: '/app/inscripciones', icon: Book, label: 'Inscripción' },
-        { id: '/app/horario', icon: Calendar, label: 'Mi Horario' },
-        { id: '/app/aula-virtual', icon: MessageSquare, label: 'Aula Virtual' }
-    ];
-
-    if (user && user.role && String(user.role).toLowerCase() === 'admin') {
-        navItems.push({
-            id: '/app/admin-panel',
-            icon: ShieldCheck,
-            label: 'Panel Admin'
-        });
-    }
+    const userRole = String(user?.role || 'STUDENT').toUpperCase();
+    const navItems = MENU_BY_ROLE[userRole] || MENU_BY_ROLE.STUDENT;
 
     return (
         <aside
@@ -84,9 +100,9 @@ const Sidebar = ({ isSidebarOpen }) => {
                                 </span>
                             )}
 
-                            {isSidebarOpen && item.label === 'Panel Admin' && (
+                            {isSidebarOpen && item.badge && (
                                 <span className="ml-auto glass-pill text-[9px] px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                    Admin
+                                    {item.badge}
                                 </span>
                             )}
                         </Link>

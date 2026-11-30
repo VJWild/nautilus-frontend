@@ -1,28 +1,106 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
-    Calendar, Download, Clock, MapPin, X, ChevronDown,
-    Image as ImageIcon, FileText, User as UserIcon,
-    Loader2, Plus, LayoutGrid, List, CheckCircle2,
-    BookOpen, Sparkles, ArrowUpRight
+    Calendar,
+    Download,
+    Clock,
+    MapPin,
+    X,
+    ChevronDown,
+    Image as ImageIcon,
+    FileText,
+    User as UserIcon,
+    Loader2,
+    Plus,
+    LayoutGrid,
+    List,
+    CheckCircle2,
+    BookOpen,
+    Sparkles,
+    ArrowUpRight,
 } from 'lucide-react';
-import { DAYS, HOURS } from '../../mocks/data';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { usePensum } from '../../context/PensumContext';
 
+const WEEK_DAYS = [
+    { index: 1, label: 'Lunes' },
+    { index: 2, label: 'Martes' },
+    { index: 3, label: 'Miércoles' },
+    { index: 4, label: 'Jueves' },
+    { index: 5, label: 'Viernes' },
+    { index: 6, label: 'Sábado' },
+];
+
+const timeToMinutes = (hhmm = '08:00') => {
+    const [h, m] = String(hhmm).split(':').map(Number);
+    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+};
+
+const formatHoursCount = (hours) => {
+    const rounded = Math.round(hours * 10) / 10;
+    return Number.isInteger(rounded) ? `${rounded}h` : `${rounded.toFixed(1)}h`;
+};
+
 const Schedule = () => {
-    const { materiasInscritas, user, theme } = usePensum();
+    const { user } = useAuth();
+    const { theme } = useTheme();
+    const { materiasInscritas, activeTerm, ucInscritas, loadingEnrollments } = usePensum();
+
     const scheduleRef = useRef(null);
     const navigate = useNavigate();
 
-    const [selectedClass, setSelectedClass] = useState(null);
+    const [selectedEntry, setSelectedEntry] = useState(null);
     const [showExportMenu, setShowExportMenu] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
     const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'agenda'
 
-    // Rango horario profesional (07:00 a 19:00 por defecto o dinámico)
+    // Aplanar materias inscritas en bloques individuales para grilla y agenda
+    const scheduleBlocksFlat = useMemo(() => {
+        const entries = [];
+        (materiasInscritas || []).forEach((materia) => {
+            const blocks = materia.scheduleBlocks || [];
+            blocks.forEach((block) => {
+                const startMin = timeToMinutes(block.startTime);
+                const endMin = Math.max(startMin + 30, timeToMinutes(block.endTime));
+                entries.push({
+                    blockKey: `${materia.sectionId}-${block.id}`,
+                    materia,
+                    block,
+                    dayIndex: block.dayIndex,
+                    dayLabel: block.dayLabel,
+                    dayShort: block.dayShort,
+                    startTime: block.startTime,
+                    endTime: block.endTime,
+                    classroom: block.classroom,
+                    startMin,
+                    endMin,
+                    durationHours: (endMin - startMin) / 60,
+                    colorHex: materia.colorHex || '#3B82F6',
+                });
+            });
+        });
+        return entries;
+    }, [materiasInscritas]);
+
+    // Rango horario dinámico (mínimo 07:00–19:00, se expande si hay clases nocturnas)
     const displayHours = useMemo(() => {
-        return HOURS.slice(0, 13); // 7:00 a 19:00 para una grilla más proporcionada y ejecutiva
-    }, []);
+        let minHour = 7;
+        let maxHour = 19;
+
+        scheduleBlocksFlat.forEach((entry) => {
+            const startH = Math.floor(entry.startMin / 60);
+            const endH = Math.ceil(entry.endMin / 60);
+            if (startH < minHour) minHour = Math.max(6, startH);
+            if (endH > maxHour) maxHour = Math.min(22, endH);
+        });
+
+        const hours = [];
+        for (let h = minHour; h < maxHour; h += 1) {
+            hours.push(h);
+        }
+        return hours;
+    }, [scheduleBlocksFlat]);
 
     const totalHours = displayHours.length;
     const firstHour = displayHours[0] || 7;
@@ -30,48 +108,25 @@ const Schedule = () => {
     // Métricas ejecutivas del horario
     const scheduleStats = useMemo(() => {
         const totalMaterias = materiasInscritas.length;
-        const totalUC = materiasInscritas.reduce((acc, m) => acc + (m.uc || 0), 0);
-        const totalWeeklyHours = materiasInscritas.reduce((acc, m) => acc + (m.duration || 2), 0);
-        const activeDays = new Set(materiasInscritas.map((m) => m.day)).size;
-        return { totalMaterias, totalUC, totalWeeklyHours, activeDays };
-    }, [materiasInscritas]);
-
-    const getPositionStyles = (startTime = '08:00', duration = 2) => {
-        const startHour = parseInt(startTime.split(':')[0], 10);
-        const offset = Math.max(0, startHour - firstHour);
+        const totalWeeklyHours = scheduleBlocksFlat.reduce((acc, b) => acc + b.durationHours, 0);
+        const activeDays = new Set(scheduleBlocksFlat.map((b) => b.dayIndex)).size;
         return {
-            top: `${(offset / totalHours) * 100}%`,
-            height: `${(duration / totalHours) * 100}%`
+            totalMaterias,
+            totalUC: ucInscritas,
+            totalWeeklyHours,
+            activeDays,
         };
-    };
+    }, [materiasInscritas, scheduleBlocksFlat, ucInscritas]);
 
-    const getBlockStyle = (colorString = '') => {
-        const c = colorString.toLowerCase();
-        if (c.includes('emerald') || c.includes('green')) {
-            return {
-                border: 'border-l-emerald-400',
-                bg: 'bg-emerald-500/12 hover:bg-emerald-500/20',
-                badge: 'text-emerald-400 bg-emerald-500/15'
-            };
-        }
-        if (c.includes('purple') || c.includes('indigo')) {
-            return {
-                border: 'border-l-purple-400',
-                bg: 'bg-purple-500/12 hover:bg-purple-500/20',
-                badge: 'text-purple-300 bg-purple-500/15'
-            };
-        }
-        if (c.includes('amber') || c.includes('orange')) {
-            return {
-                border: 'border-l-amber-400',
-                bg: 'bg-amber-500/12 hover:bg-amber-500/20',
-                badge: 'text-amber-300 bg-amber-500/15'
-            };
-        }
+    const getPositionStyles = (startMin, endMin) => {
+        const gridStartMin = firstHour * 60;
+        const gridTotalMin = totalHours * 60;
+        const offsetMin = Math.max(0, startMin - gridStartMin);
+        const durationMin = Math.max(30, endMin - startMin);
+
         return {
-            border: 'border-l-[#E7E2CE]',
-            bg: 'bg-[#3B507D]/30 hover:bg-[#3B507D]/45',
-            badge: 'theme-text-accent bg-current/10'
+            top: `${(offsetMin / gridTotalMin) * 100}%`,
+            height: `${(durationMin / gridTotalMin) * 100}%`,
         };
     };
 
@@ -94,23 +149,24 @@ const Schedule = () => {
                 width: scheduleRef.current.scrollWidth,
                 height: scheduleRef.current.scrollHeight,
                 windowWidth: scheduleRef.current.scrollWidth,
-                windowHeight: scheduleRef.current.scrollHeight
+                windowHeight: scheduleRef.current.scrollHeight,
             });
 
             const imgData = canvas.toDataURL('image/png', 1.0);
-            const fileCode = user?.code || user?.student_code || 'Cadete';
+            const fileCode = user?.code || 'Estudiante';
+            const termSuffix = activeTerm?.name ? `_${activeTerm.name}` : '';
 
             if (format === 'png') {
                 const link = document.createElement('a');
                 link.href = imgData;
-                link.download = `Horario_Nautilus_${fileCode}.png`;
+                link.download = `Horario_Nautilus_${fileCode}${termSuffix}.png`;
                 link.click();
             } else if (format === 'pdf') {
                 const { jsPDF } = await import('jspdf');
                 const orientation = canvas.width > canvas.height ? 'l' : 'p';
                 const pdf = new jsPDF(orientation, 'px', [canvas.width, canvas.height]);
                 pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
-                pdf.save(`Horario_Nautilus_${fileCode}.pdf`);
+                pdf.save(`Horario_Nautilus_${fileCode}${termSuffix}.pdf`);
             }
         } catch (error) {
             console.error('Error al exportar el horario:', error);
@@ -119,29 +175,40 @@ const Schedule = () => {
         }
     };
 
+    if (loadingEnrollments && materiasInscritas.length === 0) {
+        return (
+            <div className="max-w-6xl mx-auto py-20 flex flex-col items-center justify-center gap-3">
+                <Loader2 size={28} className="animate-spin theme-text-accent" />
+                <p className="text-xs uppercase tracking-[0.2em] theme-text-secondary">
+                    Cargando horario académico...
+                </p>
+            </div>
+        );
+    }
+
     return (
         <div className="max-w-6xl mx-auto flex flex-col space-y-5 pb-10 relative">
             {/* Overlay invisible para cerrar el desplegable al hacer clic fuera */}
             {showExportMenu && (
-                <div
-                    className="fixed inset-0 z-30"
-                    onClick={() => setShowExportMenu(false)}
-                />
+                <div className="fixed inset-0 z-30" onClick={() => setShowExportMenu(false)} />
             )}
 
-            {/* 1. CABECERA EJECUTIVA (z-40 para que el desplegable SIEMPRE flote por encima de la grilla) */}
+            {/* 1. CABECERA EJECUTIVA */}
             <div className="glass-panel rounded-[2.25rem] p-6 md:px-8 md:py-7 relative z-40">
                 <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5">
                     <div>
                         <div className="inline-flex items-center gap-2 glass-pill px-3 py-1 rounded-full text-[10px] uppercase tracking-[0.2em] theme-text-accent mb-2">
                             <Sparkles size={12} />
-                            <span>Cronograma Oficial • Período 2026-I</span>
+                            <span>
+                                Cronograma Oficial •{' '}
+                                {activeTerm ? `Período ${activeTerm.name}` : 'Sin período activo'}
+                            </span>
                         </div>
                         <h2 className="text-2xl md:text-3xl font-semibold theme-text-primary tracking-tight flex items-center gap-3">
                             <span>Horario Académico</span>
                         </h2>
                         <p className="text-xs sm:text-sm theme-text-secondary font-normal mt-0.5">
-                            Distribución semanal de cátedras, aulas asignadas y bloques horarios.
+                            Distribución semanal de cátedras inscritas, salones físicos o virtuales y docentes asignados.
                         </p>
                     </div>
 
@@ -173,11 +240,12 @@ const Schedule = () => {
                             </button>
                         </div>
 
-                        {/* Menú de Exportación con Z-Index Elevado */}
+                        {/* Menú de Exportación */}
                         <div className="relative z-50">
                             <button
+                                disabled={materiasInscritas.length === 0 || isExporting}
                                 onClick={() => !isExporting && setShowExportMenu(!showExportMenu)}
-                                className="apple-btn-primary px-5 py-2.5 rounded-2xl text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                                className="apple-btn-primary px-5 py-2.5 rounded-2xl text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                             >
                                 {isExporting ? (
                                     <Loader2 size={15} className="animate-spin" />
@@ -197,7 +265,7 @@ const Schedule = () => {
                                 <div className="absolute right-0 top-full mt-2.5 w-64 glass-panel rounded-2xl p-2 z-[100] shadow-2xl border border-current/20 space-y-1 animate-in fade-in zoom-in-95 duration-200">
                                     <div className="px-3 py-2 border-b border-current/10">
                                         <p className="text-[10px] uppercase tracking-[0.18em] theme-text-secondary">
-                                            Exportar Comprobante
+                                            Exportar Horario
                                         </p>
                                     </div>
                                     <button
@@ -215,7 +283,10 @@ const Schedule = () => {
                                                 </p>
                                             </div>
                                         </div>
-                                        <ArrowUpRight size={14} className="theme-text-secondary opacity-0 group-hover:opacity-100 transition-opacity" />
+                                        <ArrowUpRight
+                                            size={14}
+                                            className="theme-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
+                                        />
                                     </button>
 
                                     <button
@@ -233,7 +304,10 @@ const Schedule = () => {
                                                 </p>
                                             </div>
                                         </div>
-                                        <ArrowUpRight size={14} className="theme-text-secondary opacity-0 group-hover:opacity-100 transition-opacity" />
+                                        <ArrowUpRight
+                                            size={14}
+                                            className="theme-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
+                                        />
                                     </button>
                                 </div>
                             )}
@@ -249,7 +323,10 @@ const Schedule = () => {
                                 Asignaturas
                             </p>
                             <p className="text-lg font-semibold theme-text-primary">
-                                {scheduleStats.totalMaterias} Inscritas
+                                {scheduleStats.totalMaterias}{' '}
+                                <span className="text-xs font-normal theme-text-secondary">
+                                    ({scheduleStats.totalUC} UC)
+                                </span>
                             </p>
                         </div>
                         <BookOpen size={18} className="theme-text-accent opacity-80" />
@@ -261,7 +338,7 @@ const Schedule = () => {
                                 Carga Horaria
                             </p>
                             <p className="text-lg font-semibold theme-text-primary">
-                                {scheduleStats.totalWeeklyHours}h / Semana
+                                {formatHoursCount(scheduleStats.totalWeeklyHours)} / Sem
                             </p>
                         </div>
                         <Clock size={18} className="theme-text-accent opacity-80" />
@@ -270,10 +347,10 @@ const Schedule = () => {
                     <div className="glass-pill px-4 py-3 rounded-2xl flex items-center justify-between">
                         <div>
                             <p className="text-[10px] uppercase tracking-wider theme-text-secondary">
-                                Días Presenciales
+                                Días con Clase
                             </p>
                             <p className="text-lg font-semibold theme-text-primary">
-                                {scheduleStats.activeDays} de 7 Días
+                                {scheduleStats.activeDays} de 6 Días
                             </p>
                         </div>
                         <Calendar size={18} className="theme-text-accent opacity-80" />
@@ -293,7 +370,7 @@ const Schedule = () => {
                 </div>
             </div>
 
-            {/* 2. CONTENIDO DEL HORARIO (z-10 para mantenerse debajo del menú de exportación) */}
+            {/* 2. CONTENIDO DEL HORARIO */}
             {materiasInscritas.length === 0 ? (
                 <div className="glass-panel rounded-[2.25rem] p-12 text-center space-y-4 relative z-10">
                     <div className="w-16 h-16 rounded-2xl apple-card flex items-center justify-center mx-auto theme-text-accent">
@@ -304,7 +381,7 @@ const Schedule = () => {
                             Tu horario académico está vacío
                         </h3>
                         <p className="text-xs theme-text-secondary font-normal leading-relaxed">
-                            Aún no has pre-inscrito asignaturas para este período. Dirígete al módulo de inscripciones para seleccionar tus materias.
+                            Aún no tienes asignaturas activamente inscritas en este período. Dirígete al módulo de inscripciones para seleccionar tus secciones.
                         </p>
                     </div>
                     <Link
@@ -317,24 +394,31 @@ const Schedule = () => {
                 </div>
             ) : viewMode === 'agenda' ? (
                 /* MODO AGENDA EJECUTIVA POR DÍA */
-                <div ref={scheduleRef} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 relative z-10">
-                    {DAYS.slice(0, 6).map((day) => {
-                        const dayClasses = materiasInscritas
-                            .filter((m) => m.day === day)
-                            .sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
+                <div
+                    ref={scheduleRef}
+                    className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 relative z-10"
+                >
+                    {WEEK_DAYS.map((day) => {
+                        const dayBlocks = scheduleBlocksFlat
+                            .filter((e) => e.dayIndex === day.index)
+                            .sort((a, b) => a.startMin - b.startMin);
 
                         return (
-                            <div key={day} className="glass-panel rounded-[2rem] p-5 flex flex-col justify-between space-y-4">
+                            <div
+                                key={day.index}
+                                className="glass-panel rounded-[2rem] p-5 flex flex-col justify-between space-y-4"
+                            >
                                 <div className="flex items-center justify-between border-b border-current/10 pb-3">
                                     <h3 className="text-sm uppercase tracking-[0.18em] theme-text-primary">
-                                        {day}
+                                        {day.label}
                                     </h3>
                                     <span className="glass-pill px-2.5 py-0.5 rounded-full text-[10px] theme-text-accent">
-                                        {dayClasses.length} {dayClasses.length === 1 ? 'Cátedra' : 'Cátedras'}
+                                        {dayBlocks.length}{' '}
+                                        {dayBlocks.length === 1 ? 'Bloque' : 'Bloques'}
                                     </span>
                                 </div>
 
-                                {dayClasses.length === 0 ? (
+                                {dayBlocks.length === 0 ? (
                                     <div className="py-8 text-center">
                                         <p className="text-xs theme-text-secondary font-normal opacity-60">
                                             Día libre de carga académica
@@ -342,36 +426,45 @@ const Schedule = () => {
                                     </div>
                                 ) : (
                                     <div className="space-y-3 my-auto">
-                                        {dayClasses.map((materia) => {
-                                            const st = getBlockStyle(materia.color);
-                                            return (
-                                                <div
-                                                    key={materia.codigo}
-                                                    onClick={() => setSelectedClass(materia)}
-                                                    className={`apple-card ${st.border} border-l-4 p-4 rounded-2xl cursor-pointer space-y-2`}
-                                                >
-                                                    <div className="flex items-center justify-between">
-                                                        <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md ${st.badge}`}>
-                                                            {materia.codigo}
-                                                        </span>
-                                                        <span className="text-xs theme-text-accent flex items-center gap-1">
-                                                            <Clock size={12} />
-                                                            {materia.startTime} - {materia.endTime}
-                                                        </span>
-                                                    </div>
-                                                    <h4 className="text-sm font-semibold theme-text-primary leading-snug">
-                                                        {materia.nombre}
-                                                    </h4>
-                                                    <div className="flex items-center justify-between text-[11px] theme-text-secondary font-normal pt-1">
-                                                        <span className="flex items-center gap-1">
-                                                            <MapPin size={12} className="theme-text-accent" />
-                                                            {materia.room || 'Aula Virtual'}
-                                                        </span>
-                                                        <span>{materia.uc} UC • Sec 01</span>
-                                                    </div>
+                                        {dayBlocks.map((entry) => (
+                                            <div
+                                                key={entry.blockKey}
+                                                onClick={() => setSelectedEntry(entry)}
+                                                className="apple-card border-l-4 p-4 rounded-2xl cursor-pointer space-y-2 transition-all hover:scale-[1.01]"
+                                                style={{
+                                                    borderLeftColor: entry.colorHex,
+                                                    backgroundColor: `${entry.colorHex}14`,
+                                                }}
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span
+                                                        className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md font-semibold"
+                                                        style={{
+                                                            color: entry.colorHex,
+                                                            backgroundColor: `${entry.colorHex}22`,
+                                                        }}
+                                                    >
+                                                        {entry.materia.code}
+                                                    </span>
+                                                    <span className="text-xs theme-text-accent flex items-center gap-1">
+                                                        <Clock size={12} />
+                                                        {entry.startTime} - {entry.endTime}
+                                                    </span>
                                                 </div>
-                                            );
-                                        })}
+                                                <h4 className="text-sm font-semibold theme-text-primary leading-snug">
+                                                    {entry.materia.name}
+                                                </h4>
+                                                <div className="flex items-center justify-between text-[11px] theme-text-secondary font-normal pt-1">
+                                                    <span className="flex items-center gap-1 truncate">
+                                                        <MapPin size={12} className="theme-text-accent shrink-0" />
+                                                        <span className="truncate">{entry.classroom}</span>
+                                                    </span>
+                                                    <span className="shrink-0 ml-2">
+                                                        {entry.materia.credits} UC • Sec. {entry.materia.sectionCode}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
                                     </div>
                                 )}
                             </div>
@@ -387,7 +480,7 @@ const Schedule = () => {
                         className="relative rounded-2xl border border-current/15 overflow-hidden"
                         style={{
                             minWidth: '980px',
-                            height: `${totalHours * 72 + 54}px`
+                            height: `${totalHours * 72 + 54}px`,
                         }}
                     >
                         {/* Encabezado de Columnas (Días) */}
@@ -395,15 +488,17 @@ const Schedule = () => {
                             <div className="w-20 border-r border-current/15 flex items-center justify-center text-[10px] uppercase tracking-[0.2em] theme-text-secondary shrink-0">
                                 Bloque
                             </div>
-                            {DAYS.slice(0, 6).map((day) => {
-                                const count = materiasInscritas.filter((m) => m.day === day).length;
+                            {WEEK_DAYS.map((day) => {
+                                const count = scheduleBlocksFlat.filter(
+                                    (e) => e.dayIndex === day.index
+                                ).length;
                                 return (
                                     <div
-                                        key={day}
+                                        key={day.index}
                                         className="flex-1 border-r border-current/15 last:border-0 px-3 flex items-center justify-between"
                                     >
                                         <span className="text-xs uppercase tracking-[0.15em] theme-text-primary">
-                                            {day}
+                                            {day.label}
                                         </span>
                                         {count > 0 && (
                                             <span className="w-5 h-5 rounded-full glass-pill text-[10px] theme-text-accent flex items-center justify-center">
@@ -424,20 +519,20 @@ const Schedule = () => {
                                     className="absolute w-full border-b border-current/10 flex items-stretch"
                                     style={{
                                         top: `${(idx / totalHours) * 100}%`,
-                                        height: `${(1 / totalHours) * 100}%`
+                                        height: `${(1 / totalHours) * 100}%`,
                                     }}
                                 >
                                     <div className="w-20 border-r border-current/15 flex flex-col items-center justify-start pt-2 shrink-0">
                                         <span className="text-[11px] theme-text-primary">
-                                            {hour.toString().padStart(2, '0')}:00
+                                            {String(hour).padStart(2, '0')}:00
                                         </span>
                                         <span className="text-[9px] theme-text-secondary opacity-60 font-normal">
-                                            {(hour + 1).toString().padStart(2, '0')}:00
+                                            {String(hour + 1).padStart(2, '0')}:00
                                         </span>
                                     </div>
-                                    {DAYS.slice(0, 6).map((day) => (
+                                    {WEEK_DAYS.map((day) => (
                                         <div
-                                            key={day}
+                                            key={day.index}
                                             className="flex-1 border-r border-current/10 last:border-0"
                                         />
                                     ))}
@@ -446,49 +541,66 @@ const Schedule = () => {
 
                             {/* Bloques de Asignaturas */}
                             <div className="absolute inset-0 flex ml-20">
-                                {DAYS.slice(0, 6).map((day) => (
-                                    <div key={day} className="flex-1 relative h-full px-1.5">
-                                        {materiasInscritas
-                                            .filter((m) => m.day === day)
-                                            .map((materia) => {
+                                {WEEK_DAYS.map((day) => (
+                                    <div key={day.index} className="flex-1 relative h-full px-1.5">
+                                        {scheduleBlocksFlat
+                                            .filter((entry) => entry.dayIndex === day.index)
+                                            .map((entry) => {
                                                 const pos = getPositionStyles(
-                                                    materia.startTime,
-                                                    materia.duration || 2
+                                                    entry.startMin,
+                                                    entry.endMin
                                                 );
-                                                const st = getBlockStyle(materia.color);
 
                                                 return (
                                                     <div
-                                                        key={materia.codigo}
-                                                        onClick={() => setSelectedClass(materia)}
-                                                        className="absolute w-full left-0 right-0 p-1.5 z-10 cursor-pointer"
+                                                        key={entry.blockKey}
+                                                        onClick={() => setSelectedEntry(entry)}
+                                                        className="absolute w-full left-0 right-0 p-1 z-10 cursor-pointer"
                                                         style={pos}
                                                     >
                                                         <div
-                                                            className={`apple-card ${st.border} ${st.bg} border-l-4 rounded-2xl p-3 h-full flex flex-col justify-between overflow-hidden`}
+                                                            className="apple-card border-l-4 rounded-2xl p-2.5 h-full flex flex-col justify-between overflow-hidden transition-transform hover:scale-[1.015]"
+                                                            style={{
+                                                                borderLeftColor: entry.colorHex,
+                                                                backgroundColor: `${entry.colorHex}20`,
+                                                            }}
                                                         >
-                                                            <div>
+                                                            <div className="min-h-0">
                                                                 <div className="flex items-center justify-between gap-1 mb-1">
-                                                                    <span className={`text-[9px] uppercase tracking-widest px-2 py-0.5 rounded-md ${st.badge}`}>
-                                                                        {materia.codigo}
+                                                                    <span
+                                                                        className="text-[9px] font-semibold uppercase tracking-widest px-1.5 py-0.5 rounded-md truncate"
+                                                                        style={{
+                                                                            color: entry.colorHex,
+                                                                            backgroundColor: `${entry.colorHex}26`,
+                                                                        }}
+                                                                    >
+                                                                        {entry.materia.code}
                                                                     </span>
-                                                                    <span className="text-[9px] theme-text-secondary">
-                                                                        Sec 01
+                                                                    <span className="text-[9px] theme-text-secondary shrink-0">
+                                                                        Sec. {entry.materia.sectionCode}
                                                                     </span>
                                                                 </div>
-                                                                <p className="text-xs font-semibold theme-text-primary leading-snug line-clamp-2">
-                                                                    {materia.nombre}
+                                                                <p className="text-[11px] font-semibold theme-text-primary leading-snug line-clamp-2">
+                                                                    {entry.materia.name}
                                                                 </p>
                                                             </div>
 
-                                                            <div className="flex items-center justify-between text-[10px] theme-text-secondary pt-1.5 border-t border-current/10 mt-auto">
-                                                                <span className="flex items-center gap-1 truncate">
-                                                                    <Clock size={10} className="theme-text-accent shrink-0" />
-                                                                    {materia.startTime}-{materia.endTime}
+                                                            <div className="flex items-center justify-between text-[10px] theme-text-secondary pt-1 border-t border-current/10 mt-auto gap-1">
+                                                                <span className="flex items-center gap-1 shrink-0">
+                                                                    <Clock
+                                                                        size={10}
+                                                                        className="theme-text-accent shrink-0"
+                                                                    />
+                                                                    {entry.startTime}-{entry.endTime}
                                                                 </span>
-                                                                <span className="flex items-center gap-1 truncate ml-1">
-                                                                    <MapPin size={10} className="theme-text-accent shrink-0" />
-                                                                    {materia.room || 'Lab 1'}
+                                                                <span className="flex items-center gap-1 truncate">
+                                                                    <MapPin
+                                                                        size={10}
+                                                                        className="theme-text-accent shrink-0"
+                                                                    />
+                                                                    <span className="truncate">
+                                                                        {entry.classroom}
+                                                                    </span>
                                                                 </span>
                                                             </div>
                                                         </div>
@@ -504,48 +616,59 @@ const Schedule = () => {
             )}
 
             {/* Modal de Detalle de la Clase */}
-            {selectedClass && (
+            {selectedEntry && (
                 <div
                     className="fixed inset-0 bg-[#112250]/70 backdrop-blur-md z-50 flex items-center justify-center p-4"
-                    onClick={() => setSelectedClass(null)}
+                    onClick={() => setSelectedEntry(null)}
                 >
                     <div
                         className="glass-panel rounded-[2.5rem] w-full max-w-md p-8 space-y-6 relative"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <button
-                            onClick={() => setSelectedClass(null)}
+                            onClick={() => setSelectedEntry(null)}
                             className="apple-btn-glass absolute top-6 right-6 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"
                         >
                             <X size={18} />
                         </button>
 
                         <div className="space-y-2 pr-8">
-                            <div className="flex items-center gap-2">
-                                <span className="glass-pill text-[10px] uppercase tracking-[0.22em] px-3 py-1 rounded-full theme-text-accent">
-                                    {selectedClass.codigo}
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                    className="w-3 h-3 rounded-full shrink-0"
+                                    style={{ backgroundColor: selectedEntry.colorHex }}
+                                />
+                                <span className="glass-pill text-[10px] uppercase tracking-[0.22em] px-3 py-1 rounded-full theme-text-accent font-semibold">
+                                    {selectedEntry.materia.code}
                                 </span>
                                 <span className="glass-pill text-[10px] uppercase tracking-wider px-3 py-1 rounded-full theme-text-secondary">
-                                    {selectedClass.uc || 3} UC
+                                    {selectedEntry.materia.credits} UC • Sec.{' '}
+                                    {selectedEntry.materia.sectionCode}
                                 </span>
                             </div>
                             <h3 className="text-2xl font-semibold theme-text-primary leading-tight pt-1">
-                                {selectedClass.nombre}
+                                {selectedEntry.materia.name}
                             </h3>
                         </div>
 
                         <div className="space-y-3">
-                            <div className="glass-pill p-4 rounded-2xl flex items-center gap-4">
+                            <div className="glass-pill p-4 rounded-2xl flex items-start gap-4">
                                 <div className="w-11 h-11 rounded-xl apple-card flex items-center justify-center theme-text-accent shrink-0">
                                     <Clock size={20} />
                                 </div>
-                                <div>
+                                <div className="space-y-1">
                                     <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
-                                        Horario Asignado
+                                        Bloques Semanales
                                     </p>
-                                    <p className="text-sm theme-text-primary">
-                                        {selectedClass.day} • {selectedClass.startTime} a {selectedClass.endTime}
-                                    </p>
+                                    {selectedEntry.materia.scheduleBlocks.map((b) => (
+                                        <p key={b.id} className="text-xs theme-text-primary">
+                                            <span className="font-semibold">{b.dayLabel}</span> •{' '}
+                                            {b.startTime} a {b.endTime}{' '}
+                                            <span className="theme-text-secondary">
+                                                ({b.classroom})
+                                            </span>
+                                        </p>
+                                    ))}
                                 </div>
                             </div>
 
@@ -555,10 +678,11 @@ const Schedule = () => {
                                 </div>
                                 <div>
                                     <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
-                                        Ubicación y Sección
+                                        Ubicación del Bloque
                                     </p>
                                     <p className="text-sm theme-text-primary">
-                                        {selectedClass.room || 'Aula Virtual'} • Sección 01
+                                        {selectedEntry.classroom} • Sección{' '}
+                                        {selectedEntry.materia.sectionCode}
                                     </p>
                                 </div>
                             </div>
@@ -572,14 +696,18 @@ const Schedule = () => {
                                         Docente Titular
                                     </p>
                                     <p className="text-sm theme-text-primary">
-                                        {selectedClass.professor || 'Ing. Carlos Pérez'}
+                                        {selectedEntry.materia.teacherName}
                                     </p>
                                 </div>
                             </div>
                         </div>
 
                         <button
-                            onClick={() => navigate('/app/aula-virtual')}
+                            onClick={() =>
+                                navigate('/app/aula-virtual', {
+                                    state: { sectionId: selectedEntry.materia.sectionId },
+                                })
+                            }
                             className="apple-btn-primary w-full py-4 rounded-2xl text-xs uppercase tracking-wider cursor-pointer"
                         >
                             Ir al Aula Virtual de la Materia

@@ -1,786 +1,1131 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
-    Book, CheckCircle, Plus, CheckSquare, Lock, X,
-    GitBranch, ChevronDown, ChevronUp, Unlock, LogOut,
-    Save, Loader2, Sparkles, Calendar, LayoutGrid,
-    Layers, Clock, MapPin, Trash2
+    BookOpen,
+    CheckCircle2,
+    AlertCircle,
+    AlertTriangle,
+    Lock,
+    Clock,
+    MapPin,
+    User as UserIcon,
+    Users,
+    Calendar,
+    ChevronDown,
+    ChevronUp,
+    Search,
+    Send,
+    LogOut,
+    Loader2,
+    X,
+    FileText,
+    RefreshCw,
 } from 'lucide-react';
-import { dbMaterias, ROMANOS, DAYS } from '../../mocks/data';
-import { usePensum } from '../../context/PensumContext';
+import nautilusApi from '../../api/nautilusApi';
+import { useAuth } from '../../context/AuthContext';
+import { usePensum, normalizeScheduleBlocks } from '../../context/PensumContext';
 
-const SCHEDULE_COLORS = ['emerald', 'sapphire', 'champagne', 'purple', 'amber'];
-const MAX_UC_PER_SEMESTER = 21;
+const ROMANOS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+
+const formatDateLabel = (isoString) => {
+    if (!isoString) return 'No definida';
+    const [year, month, day] = String(isoString).slice(0, 10).split('-');
+    if (!year || !month || !day) return isoString;
+    return `${day}/${month}/${year}`;
+};
+
+const addDaysToIso = (isoString, days) => {
+    if (!isoString) return null;
+    const [y, m, d] = String(isoString).slice(0, 10).split('-').map(Number);
+    if (!y || !m || !d) return null;
+    const date = new Date(Date.UTC(y, m - 1, d + days));
+    return date.toISOString().slice(0, 10);
+};
+
+const timeToMinutes = (hhmm) => {
+    const [h, m] = String(hhmm || '00:00').split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+};
+
+const extractApiError = (err, fallback = 'Ocurrió un error al procesar la solicitud.') => {
+    const data = err?.response?.data;
+    if (!data) return fallback;
+    if (Array.isArray(data.message)) return data.message.join(' · ');
+    if (typeof data.message === 'string') return data.message;
+    return fallback;
+};
 
 const Enrollment = () => {
-    const {
-        materiasAprobadas,
-        materiasInscritas,
-        setMateriasInscritas,
-        ucAprobadas
-    } = usePensum();
+    const { refreshProfile } = useAuth();
+    const { materiasInscritas, ucInscritas, refreshEnrollments, activeTerm } = usePensum();
 
-    const [mencionActual, setMencionActual] = useState('Ver Todo');
-    const [filtroSemestre, setFiltroSemestre] = useState('Todos');
-    const [filtroEstado, setFiltroEstado] = useState('todos');
-    const [modoVista, setModoVista] = useState('semestres');
-    const [selectedMateria, setSelectedMateria] = useState(null);
-    const [isTrayOpen, setIsTrayOpen] = useState(false); // Controla el despliegue del Dock de Pre-Inscripción
-    const [toast, setToast] = useState(null);
-    const [isSaving, setIsSaving] = useState(false);
+    // Estado proveniente de GET /enrollments/eligible
+    const [loading, setLoading] = useState(true);
+    const [eligibleData, setEligibleData] = useState(null);
+    const [noActiveTermError, setNoActiveTermError] = useState(null);
 
-    const showToast = (message, type = 'success') => {
-        setToast({ message, type });
-        setTimeout(() => setToast(null), 3000);
-    };
+    // Selección local: { [subjectId]: { subject, section, normalizedBlocks } }
+    const [selectedBySubject, setSelectedBySubject] = useState({});
 
-    const verificarEstadoInscripcion = (materia) => {
-        if (materiasAprobadas.has(materia.codigo)) return 'aprobada';
-        if (materiasInscritas.find((m) => m.codigo === materia.codigo)) return 'inscrita';
+    // Filtros de vista
+    const [semesterFilter, setSemesterFilter] = useState('ALL');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [collapsedSemesters, setCollapsedSemesters] = useState(new Set());
 
-        if (materia.tipo === 'Electiva') {
-            const electivaAprobada = Array.from(materiasAprobadas).some((codigo) => {
-                const m = dbMaterias.find((mat) => mat.codigo === codigo);
-                return m && m.tipo === 'Electiva' && m.semestre === materia.semestre;
-            });
-            const electivaInscrita = materiasInscritas.some(
-                (m) => m.tipo === 'Electiva' && m.semestre === materia.semestre
-            );
-            if (electivaAprobada || electivaInscrita) return 'bloqueada-electiva';
-        }
+    // Modales y acciones
+    const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState('');
 
-        if (!materia.prelacion) return 'disponible';
-        const str = materia.prelacion.toUpperCase();
-        if (str.includes('UC APROB') || str.includes('UC') || str.includes('50%')) {
-            const ucReqMatch = str.match(/(\d+)\s*UC/);
-            if (ucReqMatch && ucAprobadas < parseInt(ucReqMatch[1], 10)) return 'bloqueada';
-            if (str.includes('50%') && ucAprobadas < 112) return 'bloqueada';
-        }
+    const [withdrawTarget, setWithdrawTarget] = useState(null);
+    const [withdrawing, setWithdrawing] = useState(false);
 
-        const codigosPrevios = str
-            .replace(/\d+\s*UC.*/g, '')
-            .replace(/50%.*/g, '')
-            .split(/[/-]/);
-        for (let req of codigosPrevios) {
-            req = req.trim();
-            if (req.match(/^[A-Z]{3}-\d{3}$/) && !materiasAprobadas.has(req)) return 'bloqueada';
-        }
-        return 'disponible';
-    };
+    const [feedback, setFeedback] = useState(null); // { type: 'success' | 'error', text: string }
 
-    const generarHorarioMock = () => {
-        const dayIdx = Math.floor(Math.random() * 5);
-        const startHour = 7 + Math.floor(Math.random() * 7);
-        return {
-            day: DAYS[dayIdx],
-            dayIdx,
-            startTime: `${startHour.toString().padStart(2, '0')}:00`,
-            endTime: `${(startHour + 2).toString().padStart(2, '0')}:00`,
-            room: `Aula ${Math.floor(Math.random() * 12) + 1}`,
-            color: SCHEDULE_COLORS[Math.floor(Math.random() * SCHEDULE_COLORS.length)],
-            duration: 2,
-            professor: 'Ing. Carlos Pérez'
-        };
-    };
+    const showFeedback = useCallback((type, text) => {
+        setFeedback({ type, text });
+    }, []);
 
-    const handleToggleInscripcion = (materia) => {
-        const isEnrolled = materiasInscritas.find((m) => m.codigo === materia.codigo);
-        if (isEnrolled) {
-            const nextList = materiasInscritas.filter((m) => m.codigo !== materia.codigo);
-            setMateriasInscritas(nextList);
-            if (nextList.length === 0) setIsTrayOpen(false);
-            showToast(`${materia.nombre} retirada de tu selección`, 'info');
-        } else {
-            setMateriasInscritas([...materiasInscritas, { ...materia, ...generarHorarioMock() }]);
-            showToast(`${materia.nombre} añadida a tu pre-inscripción`, 'success');
-        }
-        setSelectedMateria(null);
-    };
+    useEffect(() => {
+        if (!feedback) return;
+        const timer = setTimeout(() => setFeedback(null), 6500);
+        return () => clearTimeout(timer);
+    }, [feedback]);
 
-    const handleSaveEnrollment = () => {
-        setIsSaving(true);
-        setTimeout(() => {
-            setIsSaving(false);
-            setIsTrayOpen(false);
-            showToast('¡Inscripción académica confirmada exitosamente!', 'success');
-        }, 500);
-    };
-
-    const mencionesOpciones = [
-        'Ver Todo',
-        'Redes y Telecomunicaciones',
-        'Gestión de Datos',
-        'Seguridad Informática',
-        'Automatización de Procesos'
-    ];
-
-    const materiasFiltradas = useMemo(() => {
-        return dbMaterias.filter((m) => {
-            const cumpleMencion =
-                mencionActual === 'Ver Todo' ||
-                m.mencion === 'Todas' ||
-                m.mencion === mencionActual;
-            const cumpleSemestre =
-                filtroSemestre === 'Todos' ||
-                m.semestre === parseInt(filtroSemestre, 10);
-
-            if (!cumpleMencion || !cumpleSemestre) return false;
-
-            if (filtroEstado === 'todos') return true;
-            const estado = verificarEstadoInscripcion(m);
-            if (filtroEstado === 'bloqueada') {
-                return estado === 'bloqueada' || estado === 'bloqueada-electiva';
+    const fetchEligible = useCallback(async () => {
+        setLoading(true);
+        setNoActiveTermError(null);
+        try {
+            const { data } = await nautilusApi.get('/enrollments/eligible');
+            setEligibleData(data);
+        } catch (err) {
+            if (err?.response?.status === 404) {
+                setEligibleData(null);
+                setNoActiveTermError(
+                    extractApiError(err, 'Actualmente no existe un período académico activo.')
+                );
+            } else {
+                showFeedback(
+                    'error',
+                    extractApiError(err, 'No se pudo consultar la oferta de inscripción.')
+                );
             }
-            return estado === filtroEstado;
+        } finally {
+            setLoading(false);
+        }
+    }, [showFeedback]);
+
+    useEffect(() => {
+        fetchEligible();
+    }, [fetchEligible]);
+
+    const term = eligibleData?.academicTerm || activeTerm;
+    const isEnrollmentOpen = Boolean(eligibleData?.isEnrollmentOpen);
+    const hasAlreadyEnrolled = Boolean(eligibleData?.hasAlreadyEnrolled);
+    const maxCredits = Number(eligibleData?.maxCredits ?? 25);
+    const eligibleSubjects = eligibleData?.eligibleSubjects || [];
+
+    // Lista de selecciones actuales y suma de UC en tiempo real
+    const selectedEntries = useMemo(() => Object.values(selectedBySubject), [selectedBySubject]);
+
+    const selectedCredits = useMemo(
+        () => selectedEntries.reduce((acc, item) => acc + Number(item.subject.credits || 0), 0),
+        [selectedEntries]
+    );
+
+    // Detección preventiva de choques de horario en el cliente
+    const localConflicts = useMemo(() => {
+        const conflicts = [];
+        const allBlocks = [];
+
+        selectedEntries.forEach(({ subject, section, normalizedBlocks }) => {
+            normalizedBlocks.forEach((block) => {
+                allBlocks.push({
+                    subjectCode: subject.code,
+                    sectionCode: section.code,
+                    dayIndex: block.dayIndex,
+                    dayLabel: block.dayLabel,
+                    startTime: block.startTime,
+                    endTime: block.endTime,
+                    startMin: timeToMinutes(block.startTime),
+                    endMin: timeToMinutes(block.endTime),
+                });
+            });
         });
-    }, [mencionActual, filtroSemestre, filtroEstado, materiasAprobadas, materiasInscritas, ucAprobadas]);
 
-    const stats = useMemo(() => {
-        let disponibles = 0;
-        let inscritas = materiasInscritas.length;
-        let aprobadas = materiasAprobadas.size;
+        for (let i = 0; i < allBlocks.length; i += 1) {
+            for (let j = i + 1; j < allBlocks.length; j += 1) {
+                const a = allBlocks[i];
+                const b = allBlocks[j];
+                if (
+                    a.dayIndex === b.dayIndex &&
+                    a.subjectCode !== b.subjectCode &&
+                    a.startMin < b.endMin &&
+                    b.startMin < a.endMin
+                ) {
+                    conflicts.push(
+                        `Choque el día ${a.dayLabel}: ${a.subjectCode} (Sec. ${a.sectionCode}, ${a.startTime}-${a.endTime}) y ${b.subjectCode} (Sec. ${b.sectionCode}, ${b.startTime}-${b.endTime}).`
+                    );
+                }
+            }
+        }
 
-        dbMaterias.forEach((m) => {
-            if (verificarEstadoInscripcion(m) === 'disponible') disponibles++;
+        return conflicts;
+    }, [selectedEntries]);
+
+    // Vista previa cronológica de todos los bloques seleccionados
+    const previewBlocks = useMemo(() => {
+        const list = [];
+        selectedEntries.forEach(({ subject, section, normalizedBlocks }) => {
+            normalizedBlocks.forEach((b) => {
+                list.push({
+                    ...b,
+                    subjectCode: subject.code,
+                    subjectName: subject.name,
+                    sectionCode: section.code,
+                    colorHex: section.colorHex || '#3B82F6',
+                });
+            });
+        });
+        return list.sort((a, b) => {
+            if (a.dayIndex !== b.dayIndex) return a.dayIndex - b.dayIndex;
+            return a.startTime.localeCompare(b.startTime);
+        });
+    }, [selectedEntries]);
+
+    // Seleccionar / cambiar / deseleccionar sección de una asignatura
+    const handleSelectSection = (subject, section) => {
+        if (!isEnrollmentOpen || hasAlreadyEnrolled) return;
+        const availableSeats = Number(
+            section.availableSeats ?? (section.capacity || 0) - (section.enrolledCount || 0)
+        );
+        if (availableSeats <= 0) return;
+
+        setSubmitError('');
+
+        setSelectedBySubject((prev) => {
+            const current = prev[subject.id];
+
+            // Si pulsa la misma sección ya elegida -> quitar selección
+            if (current && current.section.id === section.id) {
+                const next = { ...prev };
+                delete next[subject.id];
+                return next;
+            }
+
+            // Validar tope de créditos (25 UC) si es una materia nueva
+            if (!current) {
+                const nextCredits = selectedCredits + Number(subject.credits || 0);
+                if (nextCredits > maxCredits) {
+                    showFeedback(
+                        'error',
+                        `No puedes superar el límite máximo de ${maxCredits} UC (intentas cargar ${nextCredits} UC).`
+                    );
+                    return prev;
+                }
+            }
+
+            return {
+                ...prev,
+                [subject.id]: {
+                    subject,
+                    section,
+                    normalizedBlocks: normalizeScheduleBlocks(section.scheduleBlocks),
+                },
+            };
+        });
+    };
+
+    // Enviar lote único a POST /enrollments
+    const handleConfirmEnrollment = async () => {
+        if (selectedEntries.length === 0) return;
+        setSubmitting(true);
+        setSubmitError('');
+
+        const sectionIds = selectedEntries.map((item) => item.section.id);
+
+        try {
+            const { data } = await nautilusApi.post('/enrollments', { sectionIds });
+            setConfirmModalOpen(false);
+            setSelectedBySubject({});
+            showFeedback('success', data?.message || 'Inscripción procesada exitosamente.');
+
+            await Promise.all([refreshEnrollments(), fetchEligible(), refreshProfile()]);
+        } catch (err) {
+            const msg = extractApiError(err, 'No se pudo procesar la inscripción.');
+            setSubmitError(msg);
+            showFeedback('error', msg);
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    // Retirar materia mediante DELETE /enrollments/:sectionId
+    const handleConfirmWithdraw = async () => {
+        if (!withdrawTarget) return;
+        setWithdrawing(true);
+        try {
+            const { data } = await nautilusApi.delete(`/enrollments/${withdrawTarget.sectionId}`);
+            showFeedback(
+                'success',
+                data?.message || `${withdrawTarget.name} retirada correctamente.`
+            );
+            setWithdrawTarget(null);
+            await Promise.all([refreshEnrollments(), refreshProfile()]);
+        } catch (err) {
+            showFeedback('error', extractApiError(err, 'No se pudo retirar la materia.'));
+        } finally {
+            setWithdrawing(false);
+        }
+    };
+
+    const toggleSemester = (sem) => {
+        setCollapsedSemesters((prev) => {
+            const next = new Set(prev);
+            if (next.has(sem)) next.delete(sem);
+            else next.add(sem);
+            return next;
+        });
+    };
+
+    // Agrupar asignaturas elegibles por semestre aplicando filtros
+    const groupedSubjects = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        const groups = {};
+
+        eligibleSubjects.forEach((subject) => {
+            if (semesterFilter !== 'ALL' && Number(subject.semester) !== Number(semesterFilter)) {
+                return;
+            }
+            if (q) {
+                const matchCode = (subject.code || '').toLowerCase().includes(q);
+                const matchName = (subject.name || '').toLowerCase().includes(q);
+                if (!matchCode && !matchName) return;
+            }
+            const sem = subject.semester || 1;
+            if (!groups[sem]) groups[sem] = [];
+            groups[sem].push(subject);
         });
 
-        return { disponibles, inscritas, aprobadas };
-    }, [materiasAprobadas, materiasInscritas, ucAprobadas]);
+        return Object.entries(groups)
+            .map(([sem, list]) => ({
+                semester: Number(sem),
+                subjects: list.sort((a, b) => a.code.localeCompare(b.code)),
+            }))
+            .sort((a, b) => a.semester - b.semester);
+    }, [eligibleSubjects, semesterFilter, searchQuery]);
 
-    const totalUcInscritas = materiasInscritas.reduce((acc, curr) => acc + curr.uc, 0);
-    const ucProgressPercent = Math.min(Math.round((totalUcInscritas / MAX_UC_PER_SEMESTER) * 100), 100);
+    const availableSemesters = useMemo(() => {
+        const set = new Set(eligibleSubjects.map((s) => Number(s.semester || 1)));
+        return Array.from(set).sort((a, b) => a - b);
+    }, [eligibleSubjects]);
 
-    const renderSubjectCard = (materia) => {
-        const estado = verificarEstadoInscripcion(materia);
+    const withdrawDeadlineIso = addDaysToIso(term?.startDate, 21);
+    const creditPercent = Math.min(100, Math.round((selectedCredits / maxCredits) * 100));
 
+    if (loading) {
         return (
-            <div
-                key={materia.codigo}
-                onClick={() => setSelectedMateria(materia)}
-                className={`p-5 rounded-2xl flex flex-col justify-between cursor-pointer transition-all relative overflow-hidden group ${
-                    estado === 'aprobada'
-                        ? 'apple-card border-emerald-500/35 bg-emerald-500/5'
-                        : estado === 'inscrita'
-                            ? 'apple-card border-[#E7E2CE]/65 shadow-[0_0_25px_rgba(231,226,206,0.12)]'
-                            : estado === 'disponible'
-                                ? 'apple-card'
-                                : 'glass-pill opacity-45 hover:opacity-70'
-                }`}
-            >
-                <div
-                    className={`absolute top-0 left-0 right-0 h-1 ${
-                        estado === 'aprobada'
-                            ? 'bg-emerald-400'
-                            : estado === 'inscrita'
-                                ? 'bg-[#E7E2CE]'
-                                : estado === 'disponible'
-                                    ? 'bg-[#3B507D]'
-                                    : 'bg-transparent'
-                    }`}
-                />
-
-                <div>
-                    <div className="flex justify-between items-center gap-2 mb-3 pt-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="glass-pill text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-md theme-text-accent">
-                                Sem {ROMANOS[materia.semestre - 1]}
-                            </span>
-                            <span className="glass-pill text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-md theme-text-secondary">
-                                {materia.uc} UC
-                            </span>
-                            {materia.tipo === 'Electiva' && (
-                                <span className="glass-pill text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-md text-amber-300">
-                                    Electiva
-                                </span>
-                            )}
-                        </div>
-
-                        {estado === 'aprobada' && (
-                            <CheckCircle size={18} className="text-emerald-400 shrink-0" />
-                        )}
-                        {estado === 'inscrita' && (
-                            <CheckSquare size={18} className="theme-text-accent shrink-0" />
-                        )}
-                        {(estado === 'bloqueada' || estado === 'bloqueada-electiva') && (
-                            <Lock size={16} className="theme-text-secondary shrink-0" />
-                        )}
-                    </div>
-
-                    <p className="text-[10px] uppercase tracking-[0.18em] theme-text-secondary mb-1">
-                        {materia.codigo}
-                    </p>
-                    <h4 className="text-base font-semibold theme-text-primary leading-snug mb-3">
-                        {materia.nombre}
-                    </h4>
-
-                    <div className="flex items-center justify-between text-[11px] theme-text-secondary font-normal pt-2 border-t border-current/10">
-                        <span className="flex items-center gap-1.5 truncate">
-                            <GitBranch size={13} className="theme-text-accent shrink-0" />
-                            <span className="truncate">Req: {materia.prelacion || ' Libre'}</span>
-                        </span>
-                        {mencionActual === 'Ver Todo' && materia.mencion !== 'Todas' && (
-                            <span className="text-[10px] theme-text-accent shrink-0 ml-2">
-                                {materia.mencion.split(' ')[0]}
-                            </span>
-                        )}
-                    </div>
-                </div>
-
-                <div className="mt-4 pt-1">
-                    {estado === 'aprobada' && (
-                        <div className="w-full py-2.5 rounded-xl text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex justify-center items-center gap-1.5">
-                            <CheckCircle size={14} /> Aprobada
-                        </div>
-                    )}
-
-                    {estado === 'inscrita' && (
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleInscripcion(materia);
-                            }}
-                            className="apple-btn-glass w-full py-2.5 rounded-xl text-xs flex justify-center items-center gap-1.5 text-rose-300 border-rose-400/30 cursor-pointer"
-                        >
-                            <span>Retirar</span>
-                            <LogOut size={14} />
-                        </button>
-                    )}
-
-                    {estado === 'disponible' && (
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleInscripcion(materia);
-                            }}
-                            className="apple-btn-primary w-full py-2.5 rounded-xl text-xs uppercase tracking-wider flex justify-center items-center gap-1.5 cursor-pointer"
-                        >
-                            <span>Pre-Inscribir</span>
-                            <Plus size={15} />
-                        </button>
-                    )}
-
-                    {(estado === 'bloqueada' || estado === 'bloqueada-electiva') && (
-                        <div className="w-full py-2.5 rounded-xl text-xs glass-pill theme-text-secondary flex justify-center items-center gap-1.5">
-                            <Lock size={13} /> Prelada
-                        </div>
-                    )}
-                </div>
+            <div className="max-w-7xl mx-auto py-20 flex flex-col items-center justify-center gap-3">
+                <Loader2 size={28} className="animate-spin theme-text-accent" />
+                <p className="text-xs uppercase tracking-[0.2em] theme-text-secondary">
+                    Consultando elegibilidad académica...
+                </p>
             </div>
         );
-    };
+    }
 
     return (
-        <div className="max-w-6xl mx-auto flex flex-col space-y-5 pb-28 relative">
-            {toast && (
-                <div className="fixed top-24 right-6 glass-panel px-5 py-3.5 rounded-2xl z-50 flex items-center gap-3 border-emerald-400/50 shadow-2xl">
-                    <CheckCircle size={18} className="text-emerald-400 shrink-0" />
-                    <span className="text-xs theme-text-primary">{toast.message}</span>
-                </div>
-            )}
-
-            {/* 1. Cabecera Principal */}
-            <div className="glass-panel rounded-[2.25rem] p-6 md:px-8 md:py-7 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5">
+        <div className="max-w-7xl mx-auto space-y-6 pb-12 w-full">
+            {/* Cabecera del Módulo */}
+            <div className="glass-panel rounded-[2.25rem] p-6 md:p-8 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5">
                 <div>
-                    <div className="inline-flex items-center gap-2 glass-pill px-3 py-1 rounded-full text-[10px] uppercase tracking-[0.2em] theme-text-accent mb-2">
-                        <Sparkles size={12} />
-                        <span>Planificador Curricular • UMC</span>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                        <h2 className="text-2xl md:text-3xl font-semibold theme-text-primary flex items-center gap-3 tracking-tight">
+                            <BookOpen className="theme-text-accent shrink-0" size={26} />
+                            <span>Inscripción Académica</span>
+                        </h2>
+                        {term && (
+                            <span className="glass-pill text-[11px] uppercase tracking-widest px-3 py-1 rounded-full theme-text-accent">
+                                Período {term.name}
+                            </span>
+                        )}
                     </div>
-                    <h2 className="text-2xl md:text-3xl font-semibold theme-text-primary tracking-tight">
-                        Inscripción Académica
-                    </h2>
-                    <p className="text-xs sm:text-sm theme-text-secondary font-normal mt-0.5">
-                        Explora la malla curricular, filtra asignaturas disponibles y arma tu horario.
+                    <p className="theme-text-secondary font-normal text-xs sm:text-sm mt-1">
+                        {hasAlreadyEnrolled
+                            ? 'Tu inscripción del semestre actual ya fue registrada. Aquí puedes revisar o retirar materias dentro del plazo reglamentario.'
+                            : 'Selecciona una sección por asignatura (máximo 25 UC). El proceso de inscripción se confirma en un único intento por semestre.'}
                     </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto lg:pr-1">
+                <div className="flex items-center gap-2.5 w-full lg:w-auto justify-end">
                     <button
                         type="button"
-                        onClick={() => materiasInscritas.length > 0 && setIsTrayOpen(!isTrayOpen)}
-                        className="glass-pill px-4 py-2.5 rounded-2xl flex items-center gap-3 cursor-pointer hover:border-current/40 transition-all"
-                    >
-                        <div className="w-8 h-8 rounded-xl apple-card flex items-center justify-center theme-text-accent">
-                            <Book size={15} />
-                        </div>
-                        <div className="text-left">
-                            <span className="text-[10px] uppercase tracking-wider theme-text-secondary block">
-                                Mi Selección
-                            </span>
-                            <span className="text-sm theme-text-primary">
-                                {totalUcInscritas} UC • {materiasInscritas.length} Mat.
-                            </span>
-                        </div>
-                    </button>
-
-                    <button
-                        onClick={handleSaveEnrollment}
-                        disabled={isSaving || materiasInscritas.length === 0}
-                        className="apple-btn-primary px-5 py-3 rounded-2xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                    >
-                        {isSaving ? (
-                            <Loader2 size={15} className="animate-spin" />
-                        ) : (
-                            <Save size={15} />
-                        )}
-                        <span>{isSaving ? 'Guardando...' : 'Confirmar Inscripción'}</span>
-                    </button>
-                </div>
-            </div>
-
-            {/* 2. Dock de Filtros */}
-            <div className="glass-panel rounded-[2rem] p-4 md:px-6 md:py-4 flex flex-col space-y-4">
-                <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4">
-                    <div className="relative w-full xl:w-72 shrink-0">
-                        <label className="text-[9px] uppercase tracking-[0.18em] theme-text-secondary block mb-1 pl-1">
-                            Mención / Especialidad:
-                        </label>
-                        <div className="relative">
-                            <select
-                                value={mencionActual}
-                                onChange={(e) => setMencionActual(e.target.value)}
-                                className="nautilus-select w-full pl-4 pr-9 py-2.5 rounded-xl text-xs outline-none appearance-none cursor-pointer font-medium"
-                            >
-                                {mencionesOpciones.map((m) => (
-                                    <option key={m} value={m} className="bg-[#112250] text-[#F5F4F0]">
-                                        {m === 'Ver Todo' ? 'Pensum General (Todas)' : m}
-                                    </option>
-                                ))}
-                            </select>
-                            <ChevronDown
-                                size={15}
-                                className="absolute right-3 top-1/2 -translate-y-1/2 theme-text-secondary pointer-events-none"
-                            />
-                        </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-end gap-2.5 xl:pr-1 shrink-0 pt-2 xl:pt-5">
-                        <div className="glass-pill p-1 rounded-xl flex items-center gap-1">
-                            {[
-                                { id: 'todos', label: 'Todas' },
-                                { id: 'disponible', label: `Disponibles (${stats.disponibles})` },
-                                { id: 'inscrita', label: `Inscritas (${stats.inscritas})` },
-                                { id: 'aprobada', label: 'Aprobadas' }
-                            ].map((st) => (
-                                <button
-                                    key={st.id}
-                                    onClick={() => setFiltroEstado(st.id)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
-                                        filtroEstado === st.id
-                                            ? 'apple-btn-primary shadow-sm'
-                                            : 'theme-text-secondary hover:theme-text-primary'
-                                    }`}
-                                >
-                                    {st.label}
-                                </button>
-                            ))}
-                        </div>
-
-                        <div className="relative w-36 shrink-0">
-                            <select
-                                value={filtroSemestre}
-                                onChange={(e) => setFiltroSemestre(e.target.value)}
-                                className="nautilus-select w-full pl-3.5 pr-8 py-2 rounded-xl text-xs outline-none appearance-none cursor-pointer font-medium"
-                            >
-                                <option value="Todos" className="bg-[#112250] text-[#F5F4F0]">
-                                    Sem: Todos
-                                </option>
-                                {ROMANOS.map((r, i) => (
-                                    <option key={r} value={i + 1} className="bg-[#112250] text-[#F5F4F0]">
-                                        Semestre {r}
-                                    </option>
-                                ))}
-                            </select>
-                            <ChevronDown
-                                size={14}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 theme-text-secondary pointer-events-none"
-                            />
-                        </div>
-
-                        <div className="glass-pill p-1 rounded-xl flex items-center gap-1">
-                            <button
-                                onClick={() => setModoVista('semestres')}
-                                title="Vista por Bloques de Semestre"
-                                className={`p-1.5 rounded-lg cursor-pointer transition-all ${
-                                    modoVista === 'semestres' ? 'apple-btn-primary' : 'theme-text-secondary'
-                                }`}
-                            >
-                                <Layers size={15} />
-                            </button>
-                            <button
-                                onClick={() => setModoVista('malla')}
-                                title="Vista Malla Continua"
-                                className={`p-1.5 rounded-lg cursor-pointer transition-all ${
-                                    modoVista === 'malla' ? 'apple-btn-primary' : 'theme-text-secondary'
-                                }`}
-                            >
-                                <LayoutGrid size={15} />
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Cinta Interactiva de Semestres */}
-                <div className="flex items-center gap-2 pt-3 border-t border-current/10 overflow-x-auto custom-scrollbar">
-                    <span className="text-[10px] uppercase tracking-[0.2em] theme-text-secondary shrink-0 mr-1">
-                        Semestre:
-                    </span>
-                    <button
-                        onClick={() => setFiltroSemestre('Todos')}
-                        className={`px-3 py-1 rounded-lg text-[11px] uppercase tracking-wider cursor-pointer transition-all shrink-0 ${
-                            filtroSemestre === 'Todos' ? 'apple-btn-primary' : 'glass-pill theme-text-secondary'
-                        }`}
-                    >
-                        Todos
-                    </button>
-                    {ROMANOS.map((rom, i) => {
-                        const num = (i + 1).toString();
-                        const active = filtroSemestre === num;
-                        return (
-                            <button
-                                key={rom}
-                                onClick={() => setFiltroSemestre(active ? 'Todos' : num)}
-                                className={`w-9 py-1 rounded-lg text-xs cursor-pointer transition-all shrink-0 text-center ${
-                                    active
-                                        ? 'apple-btn-primary'
-                                        : 'glass-pill theme-text-secondary hover:theme-text-primary'
-                                }`}
-                            >
-                                {rom}
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
-
-            {/* 3. Despliegue de Asignaturas */}
-            {materiasFiltradas.length === 0 ? (
-                <div className="glass-panel rounded-[2rem] p-12 text-center space-y-3">
-                    <p className="text-base theme-text-primary">
-                        No se encontraron asignaturas con los filtros seleccionados.
-                    </p>
-                    <button
                         onClick={() => {
-                            setFiltroSemestre('Todos');
-                            setFiltroEstado('todos');
-                            setMencionActual('Ver Todo');
+                            fetchEligible();
+                            refreshEnrollments();
                         }}
-                        className="apple-btn-glass px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider cursor-pointer"
+                        className="apple-btn-glass px-3.5 py-2.5 rounded-xl text-xs flex items-center gap-2 cursor-pointer"
+                        title="Actualizar estado"
                     >
-                        Restablecer Filtros
+                        <RefreshCw size={15} />
+                        <span className="hidden sm:inline uppercase tracking-wider text-[11px]">
+                            Actualizar
+                        </span>
                     </button>
-                </div>
-            ) : modoVista === 'malla' ? (
-                <div className="glass-panel rounded-[2.25rem] p-5 md:p-7">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {materiasFiltradas.map((materia) => renderSubjectCard(materia))}
-                    </div>
-                </div>
-            ) : (
-                <div className="space-y-6">
-                    {ROMANOS.map((rom, index) => {
-                        const numSemestre = index + 1;
-                        const materiasSemestre = materiasFiltradas.filter(
-                            (m) => m.semestre === numSemestre
-                        );
-                        if (materiasSemestre.length === 0) return null;
 
-                        const ucSemestre = materiasSemestre.reduce((acc, m) => acc + m.uc, 0);
-
-                        return (
-                            <div
-                                key={rom}
-                                className="glass-panel rounded-[2.25rem] p-5 md:p-7 space-y-5"
+                    {hasAlreadyEnrolled && (
+                        <>
+                            <Link
+                                to="/app/horario"
+                                className="apple-btn-glass px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-2"
                             >
-                                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-current/10 pb-4">
-                                    <div className="flex items-center gap-3.5">
-                                        <div className="w-10 h-10 rounded-2xl apple-card flex items-center justify-center text-sm theme-text-accent">
-                                            {rom}
-                                        </div>
-                                        <div>
-                                            <h3 className="text-base font-semibold uppercase tracking-[0.16em] theme-text-primary">
-                                                Semestre {rom}
-                                            </h3>
-                                            <p className="text-[11px] theme-text-secondary font-normal">
-                                                {materiasSemestre.length} asignaturas • {ucSemestre} Unidades de Crédito
-                                            </p>
-                                        </div>
-                                    </div>
+                                <Calendar size={15} className="theme-text-accent" />
+                                <span>Mi Horario</span>
+                            </Link>
+                            <Link
+                                to="/app/documentos"
+                                className="apple-btn-primary px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-2"
+                            >
+                                <FileText size={15} />
+                                <span>UPE-002</span>
+                            </Link>
+                        </>
+                    )}
+                </div>
+            </div>
 
-                                    {filtroSemestre === 'Todos' && (
-                                        <button
-                                            onClick={() => setFiltroSemestre(numSemestre.toString())}
-                                            className="apple-btn-glass px-3.5 py-1.5 rounded-full text-[10px] uppercase tracking-wider cursor-pointer"
-                                        >
-                                            Enfocar Semestre
-                                        </button>
-                                    )}
-                                </div>
-
-                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                    {materiasSemestre.map((materia) => renderSubjectCard(materia))}
-                                </div>
-                            </div>
-                        );
-                    })}
+            {/* Banner de Feedback */}
+            {feedback && (
+                <div
+                    className={`glass-panel rounded-2xl px-5 py-3.5 flex items-center justify-between gap-3 border ${
+                        feedback.type === 'success'
+                            ? 'border-emerald-400/40 bg-emerald-500/10'
+                            : 'border-rose-400/40 bg-rose-500/10'
+                    }`}
+                >
+                    <div className="flex items-center gap-3 text-xs theme-text-primary">
+                        {feedback.type === 'success' ? (
+                            <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />
+                        ) : (
+                            <AlertCircle size={18} className="text-rose-400 shrink-0" />
+                        )}
+                        <span>{feedback.text}</span>
+                    </div>
+                    <button
+                        onClick={() => setFeedback(null)}
+                        className="apple-btn-glass w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                        <X size={14} />
+                    </button>
                 </div>
             )}
 
-            {/* 4. DOCK ACADÉMICO EXPANDIBLE DE PRE-INSCRIPCIÓN */}
-            {materiasInscritas.length > 0 && (
-                <>
-                    {/* Fondo difuminado cuando la bandeja está expandida */}
-                    {isTrayOpen && (
-                        <div
-                            className="fixed inset-0 bg-[#112250]/60 backdrop-blur-sm z-40 transition-opacity"
-                            onClick={() => setIsTrayOpen(false)}
-                        />
-                    )}
+            {/* CASO A: No hay período activo */}
+            {noActiveTermError && (
+                <div className="glass-panel rounded-[2.25rem] p-10 text-center space-y-3">
+                    <Lock size={34} className="mx-auto theme-text-accent opacity-80" />
+                    <h3 className="text-lg font-semibold theme-text-primary">
+                        Sin período académico activo
+                    </h3>
+                    <p className="text-xs theme-text-secondary max-w-md mx-auto">
+                        {noActiveTermError}
+                    </p>
+                </div>
+            )}
 
-                    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[94%] max-w-4xl z-50">
-                        <div className="glass-panel rounded-[2rem] overflow-hidden shadow-2xl border border-[#E7E2CE]/40 transition-all duration-500">
-                            {/* Panel Expandible con el Detalle de Materias Pre-Inscritas */}
-                            {isTrayOpen && (
-                                <div className="p-6 border-b border-current/10 space-y-4 max-h-[55vh] overflow-y-auto custom-scrollbar">
-                                    <div className="flex items-center justify-between">
-                                        <div>
-                                            <span className="text-[10px] uppercase tracking-[0.2em] theme-text-accent block">
-                                                Resumen de Pre-Inscripción
-                                            </span>
-                                            <h4 className="text-lg font-semibold theme-text-primary">
-                                                Asignaturas Seleccionadas ({materiasInscritas.length})
-                                            </h4>
-                                        </div>
+            {/* CASO B: El estudiante YA realizó su inscripción única del semestre */}
+            {!noActiveTermError && hasAlreadyEnrolled && (
+                <div className="space-y-5">
+                    <div className="glass-panel rounded-[2rem] p-5 md:p-6 border border-emerald-400/30 bg-emerald-500/5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div className="flex items-start gap-3">
+                            <CheckCircle2 size={22} className="text-emerald-400 shrink-0 mt-0.5" />
+                            <div className="space-y-1">
+                                <h3 className="text-sm font-semibold theme-text-primary uppercase tracking-wider">
+                                    Inscripción procesada — Período {term?.name}
+                                </h3>
+                                <p className="text-xs theme-text-secondary">
+                                    Ya completaste tu proceso único de inscripción para este semestre. Puedes retirar hasta{' '}
+                                    <span className="theme-text-primary font-semibold">2 materias</span> dentro de las primeras 3 semanas desde el inicio de clases
+                                    {withdrawDeadlineIso
+                                        ? ` (límite estimado: ${formatDateLabel(withdrawDeadlineIso)})`
+                                        : ''}
+                                    .
+                                </p>
+                            </div>
+                        </div>
+                        <div className="glass-pill px-4 py-2.5 rounded-2xl text-center shrink-0">
+                            <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
+                                Carga Activa
+                            </p>
+                            <p className="text-lg font-semibold theme-text-primary">
+                                {ucInscritas} <span className="text-xs theme-text-accent">UC</span>
+                            </p>
+                        </div>
+                    </div>
 
-                                        <div className="flex items-center gap-2">
-                                            <button
-                                                onClick={() => {
-                                                    setMateriasInscritas([]);
-                                                    setIsTrayOpen(false);
-                                                    showToast('Selección vaciada', 'info');
-                                                }}
-                                                className="apple-btn-glass px-3.5 py-2 rounded-xl text-xs text-rose-300 flex items-center gap-1.5 cursor-pointer"
-                                            >
-                                                <Trash2 size={14} />
-                                                <span>Vaciar</span>
-                                            </button>
-                                            <button
-                                                onClick={() => setIsTrayOpen(false)}
-                                                className="apple-btn-glass w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"
-                                            >
-                                                <X size={16} />
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Tarjetas de Materias dentro del Dock */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        {materiasInscritas.map((m) => (
-                                            <div
-                                                key={m.codigo}
-                                                className="apple-card p-4 rounded-2xl flex items-center justify-between gap-3"
-                                            >
-                                                <div className="min-w-0 space-y-1">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="glass-pill text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md theme-text-accent">
-                                                            {m.codigo}
-                                                        </span>
-                                                        <span className="text-[11px] theme-text-secondary">
-                                                            {m.uc} UC • Sem {ROMANOS[m.semestre - 1]}
-                                                        </span>
-                                                    </div>
-                                                    <p className="text-sm font-semibold theme-text-primary truncate">
-                                                        {m.nombre}
-                                                    </p>
-                                                    <div className="flex items-center gap-3 text-[11px] theme-text-secondary font-normal">
-                                                        <span className="flex items-center gap-1">
-                                                            <Clock size={11} className="theme-text-accent" />
-                                                            {m.day?.slice(0, 3)} {m.startTime}-{m.endTime}
-                                                        </span>
-                                                        <span className="flex items-center gap-1">
-                                                            <MapPin size={11} className="theme-text-accent" />
-                                                            {m.room || 'Aula 1'}
-                                                        </span>
-                                                    </div>
-                                                </div>
-
-                                                <button
-                                                    onClick={() => handleToggleInscripcion(m)}
-                                                    title="Retirar asignatura"
-                                                    className="apple-btn-glass w-9 h-9 rounded-xl flex items-center justify-center text-rose-300 shrink-0 cursor-pointer"
-                                                >
-                                                    <X size={15} />
-                                                </button>
+                    {materiasInscritas.length === 0 ? (
+                        <div className="glass-panel rounded-[2.25rem] p-10 text-center space-y-2">
+                            <BookOpen size={30} className="mx-auto theme-text-accent opacity-70" />
+                            <p className="text-sm font-semibold theme-text-primary">
+                                No tienes materias activas actualmente
+                            </p>
+                            <p className="text-xs theme-text-secondary">
+                                Todas las asignaturas inscritas en este período fueron retiradas.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {materiasInscritas.map((item) => (
+                                <div
+                                    key={item.sectionId}
+                                    className="glass-panel rounded-[2rem] p-5 flex flex-col justify-between gap-4 border border-current/10"
+                                >
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <span
+                                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                                    style={{ backgroundColor: item.colorHex }}
+                                                />
+                                                <span className="glass-pill text-[10px] uppercase tracking-widest theme-text-accent px-2.5 py-0.5 rounded-md font-semibold">
+                                                    {item.code}
+                                                </span>
+                                                <span className="glass-pill text-[10px] uppercase px-2 py-0.5 rounded-md theme-text-secondary">
+                                                    Sec. {item.sectionCode}
+                                                </span>
                                             </div>
-                                        ))}
+                                            <span className="text-[11px] font-semibold theme-text-primary">
+                                                {item.credits} UC
+                                            </span>
+                                        </div>
+
+                                        <div>
+                                            <h4 className="font-semibold text-sm theme-text-primary leading-snug">
+                                                {item.name}
+                                            </h4>
+                                            <p className="text-xs theme-text-secondary flex items-center gap-1.5 mt-1.5">
+                                                <UserIcon size={13} className="theme-text-accent shrink-0" />
+                                                <span className="truncate">{item.teacherName}</span>
+                                            </p>
+                                        </div>
+
+                                        <div className="space-y-1.5 pt-2 border-t border-current/10">
+                                            {item.scheduleBlocks.map((b) => (
+                                                <div
+                                                    key={b.id}
+                                                    className="flex items-center justify-between gap-2 text-[11px] theme-text-secondary"
+                                                >
+                                                    <span className="flex items-center gap-1.5">
+                                                        <Clock size={12} className="theme-text-accent shrink-0" />
+                                                        <span className="theme-text-primary font-medium">
+                                                            {b.dayShort}
+                                                        </span>
+                                                        <span>
+                                                            {b.startTime}–{b.endTime}
+                                                        </span>
+                                                    </span>
+                                                    <span className="glass-pill px-2 py-0.5 rounded-md text-[10px] flex items-center gap-1">
+                                                        <MapPin size={10} />
+                                                        {b.classroom}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setWithdrawTarget(item)}
+                                        className="apple-btn-glass w-full py-2.5 rounded-xl text-xs uppercase tracking-wider text-rose-300 hover:bg-rose-500/15 border border-rose-400/25 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                                    >
+                                        <LogOut size={14} />
+                                        <span>Retirar Materia</span>
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* CASO C: Ventana de inscripción CERRADA (y aún no inscrito) */}
+            {!noActiveTermError && !hasAlreadyEnrolled && !isEnrollmentOpen && (
+                <div className="glass-panel rounded-[2.25rem] p-8 md:p-10 text-center space-y-4">
+                    <div className="w-14 h-14 apple-card rounded-2xl flex items-center justify-center mx-auto">
+                        <Lock size={26} className="text-amber-400" />
+                    </div>
+                    <div className="space-y-1.5">
+                        <h3 className="text-xl font-semibold theme-text-primary">
+                            Ventana de inscripción cerrada
+                        </h3>
+                        <p className="text-xs sm:text-sm theme-text-secondary max-w-lg mx-auto">
+                            {term?.enrollmentStartDate && term?.enrollmentEndDate
+                                ? `El proceso de inscripción para el período ${term.name} está habilitado únicamente del ${formatDateLabel(term.enrollmentStartDate)} al ${formatDateLabel(term.enrollmentEndDate)}.`
+                                : `Control de Estudios aún no ha configurado las fechas de apertura de inscripciones para el período ${term?.name || 'actual'}.`}
+                        </p>
+                    </div>
+                </div>
+            )}
+
+            {/* CASO D: Ventana de inscripción ABIERTA y estudiante elegible */}
+            {!noActiveTermError && !hasAlreadyEnrolled && isEnrollmentOpen && (
+                <div className="space-y-5">
+                    {/* Barra pegajosa de control de créditos y confirmación */}
+                    <div className="glass-panel rounded-[2rem] p-5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 sticky top-2 z-20">
+                        <div className="flex-1 space-y-2">
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="theme-text-secondary uppercase tracking-wider text-[11px]">
+                                    Créditos Seleccionados ({selectedEntries.length}{' '}
+                                    {selectedEntries.length === 1 ? 'materia' : 'materias'})
+                                </span>
+                                <span className="font-semibold theme-text-primary">
+                                    {selectedCredits} / {maxCredits} UC
+                                </span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-current/10 overflow-hidden">
+                                <div
+                                    className="h-full rounded-full transition-all duration-300"
+                                    style={{
+                                        width: `${creditPercent}%`,
+                                        background:
+                                            selectedCredits > maxCredits
+                                                ? '#f43f5e'
+                                                : 'linear-gradient(90deg, #10b981, #eab308)',
+                                    }}
+                                />
+                            </div>
+                            {localConflicts.length > 0 && (
+                                <p className="text-[11px] text-amber-300 flex items-center gap-1.5">
+                                    <AlertTriangle size={13} className="shrink-0" />
+                                    <span>
+                                        Detectado {localConflicts.length} choque(s) de horario en tu selección actual.
+                                    </span>
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                            {selectedEntries.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedBySubject({})}
+                                    className="apple-btn-glass px-4 py-3 rounded-xl text-xs uppercase tracking-wider cursor-pointer"
+                                >
+                                    Limpiar
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                disabled={selectedEntries.length === 0}
+                                onClick={() => {
+                                    setSubmitError('');
+                                    setConfirmModalOpen(true);
+                                }}
+                                className="apple-btn-primary px-6 py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                            >
+                                <Send size={15} />
+                                <span>Revisar y Confirmar ({selectedEntries.length})</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Filtros de búsqueda y semestre */}
+                    <div className="glass-panel p-4 rounded-2xl flex flex-col sm:flex-row items-center gap-3">
+                        <div className="flex-1 relative w-full">
+                            <Search
+                                className="absolute left-4 top-1/2 -translate-y-1/2 theme-text-secondary"
+                                size={16}
+                            />
+                            <input
+                                type="text"
+                                placeholder="Buscar materia elegible por código o nombre..."
+                                className="nautilus-input w-full pl-11 pr-4 py-2.5 rounded-xl outline-none text-xs"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                            />
+                        </div>
+
+                        <select
+                            className="nautilus-input w-full sm:w-52 px-4 py-2.5 rounded-xl text-xs outline-none cursor-pointer"
+                            value={semesterFilter}
+                            onChange={(e) => setSemesterFilter(e.target.value)}
+                        >
+                            <option value="ALL" className="bg-[#112250] text-[#F5F4F0]">
+                                Todos los semestres
+                            </option>
+                            {availableSemesters.map((sem) => (
+                                <option key={sem} value={sem} className="bg-[#112250] text-[#F5F4F0]">
+                                    Semestre {ROMANOS[sem - 1] || sem}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    {/* Listado de Materias Elegibles y sus Secciones */}
+                    {groupedSubjects.length === 0 ? (
+                        <div className="glass-panel rounded-[2.25rem] p-12 text-center space-y-2">
+                            <BookOpen size={30} className="mx-auto theme-text-accent opacity-70" />
+                            <p className="text-sm font-semibold theme-text-primary">
+                                No se encontraron asignaturas elegibles con oferta abierta
+                            </p>
+                            <p className="text-xs theme-text-secondary">
+                                Verifica los filtros aplicados o espera a que Control de Estudios cargue las secciones del período.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="space-y-4">
+                            {groupedSubjects.map(({ semester, subjects }) => {
+                                const isCollapsed = collapsedSemesters.has(semester);
+                                const roman = ROMANOS[semester - 1] || semester;
+
+                                return (
+                                    <div
+                                        key={semester}
+                                        className="glass-panel rounded-[2rem] p-4 md:p-6 space-y-4"
+                                    >
+                                        <div
+                                            onClick={() => toggleSemester(semester)}
+                                            className="flex items-center justify-between cursor-pointer select-none px-1"
+                                        >
+                                            <h3 className="text-sm uppercase tracking-[0.18em] theme-text-primary pl-3 border-l-4 border-[#E7E2CE]">
+                                                Semestre {roman}
+                                            </h3>
+                                            <div className="flex items-center gap-3">
+                                                <span className="glass-pill text-[11px] theme-text-secondary px-3 py-1 rounded-full">
+                                                    {subjects.length}{' '}
+                                                    {subjects.length === 1 ? 'Materia' : 'Materias'}
+                                                </span>
+                                                {isCollapsed ? (
+                                                    <ChevronDown size={18} className="theme-text-accent" />
+                                                ) : (
+                                                    <ChevronUp size={18} className="theme-text-accent" />
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {!isCollapsed && (
+                                            <div className="space-y-4 pt-1">
+                                                {subjects.map((subject) => {
+                                                    const chosenEntry = selectedBySubject[subject.id];
+                                                    const sections = subject.sections || [];
+
+                                                    return (
+                                                        <div
+                                                            key={subject.id}
+                                                            className={`apple-card rounded-2xl p-4 md:p-5 space-y-4 border transition-all ${
+                                                                chosenEntry
+                                                                    ? 'border-emerald-400/50 bg-emerald-500/5'
+                                                                    : 'border-current/10'
+                                                            }`}
+                                                        >
+                                                            {/* Encabezado de la Materia */}
+                                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                                <div>
+                                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                                        <span className="glass-pill text-[10px] font-semibold uppercase tracking-widest theme-text-accent px-2.5 py-0.5 rounded-md">
+                                                                            {subject.code}
+                                                                        </span>
+                                                                        <span className="glass-pill text-[10px] uppercase px-2 py-0.5 rounded-md theme-text-secondary">
+                                                                            {subject.type === 'ELECTIVE'
+                                                                                ? 'Electiva'
+                                                                                : 'Obligatoria'}
+                                                                        </span>
+                                                                        <span className="text-[11px] font-semibold theme-text-primary">
+                                                                            {subject.credits} UC
+                                                                        </span>
+                                                                    </div>
+                                                                    <h4 className="text-base font-semibold theme-text-primary mt-1.5">
+                                                                        {subject.name}
+                                                                    </h4>
+                                                                </div>
+
+                                                                {chosenEntry && (
+                                                                    <span className="glass-pill text-[10px] uppercase tracking-wider px-3 py-1.5 rounded-full text-emerald-300 border border-emerald-400/30 flex items-center gap-1.5 w-fit">
+                                                                        <CheckCircle2 size={13} />
+                                                                        <span>
+                                                                            Sección {chosenEntry.section.code} elegida
+                                                                        </span>
+                                                                    </span>
+                                                                )}
+                                                            </div>
+
+                                                            {/* Tarjetas de Secciones */}
+                                                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                                                {sections.map((sec) => {
+                                                                    const isSelected =
+                                                                        chosenEntry?.section.id === sec.id;
+                                                                    const available = Number(
+                                                                        sec.availableSeats ??
+                                                                        (sec.capacity || 0) -
+                                                                        (sec.enrolledCount || 0)
+                                                                    );
+                                                                    const isFull = available <= 0;
+                                                                    const teacherObj = sec.teacher || sec.user;
+                                                                    const teacherName = teacherObj
+                                                                        ? `${teacherObj.firstName || ''} ${teacherObj.lastName || ''}`.trim()
+                                                                        : 'Por asignar';
+                                                                    const blocks = normalizeScheduleBlocks(
+                                                                        sec.scheduleBlocks
+                                                                    );
+
+                                                                    return (
+                                                                        <button
+                                                                            key={sec.id}
+                                                                            type="button"
+                                                                            disabled={isFull}
+                                                                            onClick={() =>
+                                                                                handleSelectSection(subject, sec)
+                                                                            }
+                                                                            className={`text-left rounded-2xl p-4 border transition-all flex flex-col justify-between gap-3 ${
+                                                                                isFull
+                                                                                    ? 'opacity-45 cursor-not-allowed border-current/10 glass-pill'
+                                                                                    : isSelected
+                                                                                        ? 'border-emerald-400 bg-emerald-500/15 shadow-md cursor-pointer'
+                                                                                        : 'border-current/10 hover:border-current/35 glass-pill cursor-pointer'
+                                                                            }`}
+                                                                        >
+                                                                            <div className="space-y-2.5 w-full">
+                                                                                <div className="flex items-center justify-between gap-2">
+                                                                                    <div className="flex items-center gap-2">
+                                                                                        <span
+                                                                                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                                                                                            style={{
+                                                                                                backgroundColor:
+                                                                                                    sec.colorHex ||
+                                                                                                    '#3B82F6',
+                                                                                            }}
+                                                                                        />
+                                                                                        <span className="text-xs font-semibold theme-text-primary uppercase tracking-wider">
+                                                                                            Sección {sec.code}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                    <span
+                                                                                        className={`text-[10px] px-2 py-0.5 rounded-md flex items-center gap-1 ${
+                                                                                            isFull
+                                                                                                ? 'bg-rose-500/20 text-rose-300'
+                                                                                                : 'bg-current/10 theme-text-secondary'
+                                                                                        }`}
+                                                                                    >
+                                                                                        <Users size={10} />
+                                                                                        {isFull
+                                                                                            ? 'Sin cupo'
+                                                                                            : `${available} disp.`}
+                                                                                    </span>
+                                                                                </div>
+
+                                                                                <p className="text-[11px] theme-text-secondary flex items-center gap-1.5 truncate">
+                                                                                    <UserIcon
+                                                                                        size={12}
+                                                                                        className="theme-text-accent shrink-0"
+                                                                                    />
+                                                                                    <span className="truncate">
+                                                                                        {teacherName}
+                                                                                    </span>
+                                                                                </p>
+
+                                                                                <div className="space-y-1 pt-1 border-t border-current/10">
+                                                                                    {blocks.map((b) => (
+                                                                                        <div
+                                                                                            key={b.id}
+                                                                                            className="flex items-center justify-between gap-2 text-[11px] theme-text-secondary"
+                                                                                        >
+                                                                                            <span className="flex items-center gap-1">
+                                                                                                <Clock
+                                                                                                    size={11}
+                                                                                                    className="theme-text-accent shrink-0"
+                                                                                                />
+                                                                                                <span className="theme-text-primary">
+                                                                                                    {b.dayShort}
+                                                                                                </span>
+                                                                                                <span>
+                                                                                                    {b.startTime}–
+                                                                                                    {b.endTime}
+                                                                                                </span>
+                                                                                            </span>
+                                                                                            <span className="text-[10px] truncate max-w-[95px]">
+                                                                                                {b.classroom}
+                                                                                            </span>
+                                                                                        </div>
+                                                                                    ))}
+                                                                                </div>
+                                                                            </div>
+
+                                                                            <div
+                                                                                className={`text-[10px] uppercase tracking-widest font-semibold pt-2 border-t border-current/10 flex items-center justify-between ${
+                                                                                    isSelected
+                                                                                        ? 'text-emerald-300'
+                                                                                        : 'theme-text-accent'
+                                                                                }`}
+                                                                            >
+                                                                                <span>
+                                                                                    {isFull
+                                                                                        ? 'Agotada'
+                                                                                        : isSelected
+                                                                                            ? 'Seleccionada (quitar)'
+                                                                                            : 'Seleccionar sección'}
+                                                                                </span>
+                                                                                {isSelected && (
+                                                                                    <CheckCircle2 size={14} />
+                                                                                )}
+                                                                            </div>
+                                                                        </button>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* MODAL: VISTA PREVIA Y CONFIRMACIÓN DE INSCRIPCIÓN ÚNICA */}
+            {confirmModalOpen && (
+                <div
+                    className="fixed inset-0 bg-[#112250]/75 backdrop-blur-md z-50 flex items-center justify-center p-4"
+                    onClick={() => !submitting && setConfirmModalOpen(false)}
+                >
+                    <div
+                        className="glass-panel rounded-[2.5rem] w-full max-w-2xl overflow-hidden max-h-[92vh] flex flex-col"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="p-6 md:p-8 border-b border-current/10 flex justify-between items-center shrink-0">
+                            <div>
+                                <span className="text-[10px] uppercase tracking-[0.2em] theme-text-accent block mb-1">
+                                    Período {term?.name} · {selectedCredits} / {maxCredits} UC
+                                </span>
+                                <h3 className="text-2xl font-semibold theme-text-primary">
+                                    Confirmar Inscripción
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => setConfirmModalOpen(false)}
+                                className="apple-btn-glass w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div className="p-6 md:p-8 overflow-y-auto custom-scrollbar space-y-5">
+                            {/* Aviso de intento único */}
+                            <div className="apple-card border border-amber-400/35 bg-amber-500/10 p-4 rounded-2xl flex items-start gap-3">
+                                <AlertTriangle size={18} className="text-amber-300 shrink-0 mt-0.5" />
+                                <p className="text-xs theme-text-primary leading-relaxed">
+                                    <strong>Proceso único por semestre:</strong> una vez confirmada tu inscripción, no podrás agregar nuevas materias en este período. Revisa cuidadosamente tus secciones y horarios antes de enviar.
+                                </p>
+                            </div>
+
+                            {/* Alertas de choque local */}
+                            {localConflicts.length > 0 && (
+                                <div className="apple-card border border-rose-400/40 bg-rose-500/10 p-4 rounded-2xl space-y-1.5">
+                                    <p className="text-xs font-semibold text-rose-300 uppercase tracking-wider">
+                                        Choques de horario detectados
+                                    </p>
+                                    {localConflicts.map((c, idx) => (
+                                        <p key={idx} className="text-xs theme-text-primary">
+                                            • {c}
+                                        </p>
+                                    ))}
                                 </div>
                             )}
 
-                            {/* Barra Principal del Dock (Siempre Visible cuando hay materias) */}
-                            <div className="px-5 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-4">
-                                {/* Indicador de Créditos y Botón Desplegable */}
-                                <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-start">
-                                    <button
-                                        onClick={() => setIsTrayOpen(!isTrayOpen)}
-                                        className="apple-btn-glass px-4 py-2.5 rounded-xl flex items-center gap-2.5 text-xs cursor-pointer"
-                                    >
-                                        <span className="w-5 h-5 rounded-full bg-emerald-400 text-[#112250] font-bold text-[11px] flex items-center justify-center">
-                                            {materiasInscritas.length}
-                                        </span>
-                                        <span className="font-semibold theme-text-primary">
-                                            {isTrayOpen ? 'Ocultar Selección' : 'Ver Materias a Inscribir'}
-                                        </span>
-                                        {isTrayOpen ? (
-                                            <ChevronDown size={15} className="theme-text-accent" />
-                                        ) : (
-                                            <ChevronUp size={15} className="theme-text-accent" />
-                                        )}
-                                    </button>
+                            {/* Error real devuelto por el backend (409 / 400) */}
+                            {submitError && (
+                                <div className="apple-card border border-rose-400/50 bg-rose-500/15 p-4 rounded-2xl flex items-start gap-2.5 text-xs theme-text-primary">
+                                    <AlertCircle size={17} className="text-rose-300 shrink-0 mt-0.5" />
+                                    <span>{submitError}</span>
+                                </div>
+                            )}
 
-                                    {/* Medidor Visual de Unidades de Crédito */}
-                                    <div className="hidden md:flex flex-col gap-1 min-w-[160px]">
-                                        <div className="flex justify-between text-[10px] uppercase tracking-wider">
-                                            <span className="theme-text-secondary">Carga Académica</span>
-                                            <span className="theme-text-accent">
-                                                {totalUcInscritas} / {MAX_UC_PER_SEMESTER} UC
+                            {/* Resumen de Materias */}
+                            <div className="space-y-2.5">
+                                <h4 className="text-[11px] uppercase tracking-widest theme-text-secondary">
+                                    Secciones Seleccionadas ({selectedEntries.length})
+                                </h4>
+                                <div className="space-y-2">
+                                    {selectedEntries.map(({ subject, section }) => (
+                                        <div
+                                            key={section.id}
+                                            className="apple-card px-4 py-3 rounded-xl flex items-center justify-between gap-3"
+                                        >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <span
+                                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                                    style={{
+                                                        backgroundColor: section.colorHex || '#3B82F6',
+                                                    }}
+                                                />
+                                                <span className="glass-pill text-[10px] px-2 py-0.5 rounded-md theme-text-accent font-semibold shrink-0">
+                                                    {subject.code}
+                                                </span>
+                                                <span className="text-xs font-semibold theme-text-primary truncate">
+                                                    {subject.name}
+                                                </span>
+                                            </div>
+                                            <span className="text-[11px] theme-text-secondary shrink-0">
+                                                Sec. {section.code} · {subject.credits} UC
                                             </span>
                                         </div>
-                                        <div className="w-full h-1.5 rounded-full glass-pill overflow-hidden">
-                                            <div
-                                                className="h-full rounded-full bg-gradient-to-r from-[#3B507D] to-emerald-400 transition-all duration-500"
-                                                style={{ width: `${ucProgressPercent}%` }}
-                                            />
-                                        </div>
-                                    </div>
+                                    ))}
                                 </div>
+                            </div>
 
-                                {/* Acciones Directas del Dock */}
-                                <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
-                                    <Link
-                                        to="/app/horario"
-                                        className="apple-btn-glass px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-1.5"
-                                    >
-                                        <Calendar size={14} className="theme-text-accent" />
-                                        <span>Simular Horario</span>
-                                    </Link>
-                                    <button
-                                        onClick={handleSaveEnrollment}
-                                        disabled={isSaving}
-                                        className="apple-btn-primary px-6 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
-                                    >
-                                        <Save size={14} />
-                                        <span>Confirmar ({totalUcInscritas} UC)</span>
-                                    </button>
+                            {/* Vista previa del Horario Semanal */}
+                            <div className="space-y-2.5">
+                                <h4 className="text-[11px] uppercase tracking-widest theme-text-secondary">
+                                    Vista Previa del Horario
+                                </h4>
+                                <div className="apple-card p-4 rounded-2xl space-y-2">
+                                    {previewBlocks.map((b, idx) => (
+                                        <div
+                                            key={`${b.subjectCode}-${idx}`}
+                                            className="flex items-center justify-between gap-3 text-xs py-1 border-b border-current/5 last:border-0"
+                                        >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <span
+                                                    className="w-2 h-2 rounded-full shrink-0"
+                                                    style={{ backgroundColor: b.colorHex }}
+                                                />
+                                                <span className="font-semibold theme-text-primary w-20 shrink-0">
+                                                    {b.dayLabel}
+                                                </span>
+                                                <span className="theme-text-secondary shrink-0">
+                                                    {b.startTime}–{b.endTime}
+                                                </span>
+                                                <span className="theme-text-accent font-semibold truncate">
+                                                    {b.subjectCode} ({b.sectionCode})
+                                                </span>
+                                            </div>
+                                            <span className="glass-pill text-[10px] px-2 py-0.5 rounded-md theme-text-secondary shrink-0">
+                                                {b.classroom}
+                                            </span>
+                                        </div>
+                                    ))}
                                 </div>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                                <button
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={() => setConfirmModalOpen(false)}
+                                    className="apple-btn-glass flex-1 py-3.5 rounded-2xl text-xs uppercase tracking-wider cursor-pointer"
+                                >
+                                    Volver y ajustar
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={submitting || localConflicts.length > 0}
+                                    onClick={handleConfirmEnrollment}
+                                    className="apple-btn-primary flex-1 py-3.5 rounded-2xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                                >
+                                    {submitting ? (
+                                        <Loader2 size={16} className="animate-spin" />
+                                    ) : (
+                                        <CheckCircle2 size={16} />
+                                    )}
+                                    <span>
+                                        {submitting
+                                            ? 'Procesando inscripción...'
+                                            : 'Confirmar Inscripción Definitiva'}
+                                    </span>
+                                </button>
                             </div>
                         </div>
                     </div>
-                </>
+                </div>
             )}
 
-            {/* Modal de Detalle de Asignatura */}
-            {selectedMateria && (() => {
-                const estadoModal = verificarEstadoInscripcion(selectedMateria);
-                return (
+            {/* MODAL: CONFIRMACIÓN DE RETIRO DE MATERIA */}
+            {withdrawTarget && (
+                <div
+                    className="fixed inset-0 bg-[#112250]/75 backdrop-blur-md z-50 flex items-center justify-center p-4"
+                    onClick={() => !withdrawing && setWithdrawTarget(null)}
+                >
                     <div
-                        className="fixed inset-0 bg-[#112250]/70 backdrop-blur-md z-50 flex items-center justify-center p-4"
-                        onClick={() => setSelectedMateria(null)}
+                        className="glass-panel rounded-[2.25rem] w-full max-w-md p-6 md:p-8 space-y-5"
+                        onClick={(e) => e.stopPropagation()}
                     >
-                        <div
-                            className="glass-panel rounded-[2.25rem] w-full max-w-md p-7 space-y-6 relative"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <button
-                                onClick={() => setSelectedMateria(null)}
-                                className="apple-btn-glass absolute top-5 right-5 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"
-                            >
-                                <X size={17} />
-                            </button>
-
-                            <div className="space-y-2 pr-8">
-                                <span className="glass-pill text-[10px] uppercase tracking-widest px-3 py-1 rounded-full theme-text-accent inline-block">
-                                    {selectedMateria.codigo}
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <span className="text-[10px] uppercase tracking-[0.2em] text-rose-300 block mb-1">
+                                    Retiro Reglamentario
                                 </span>
-                                <h3 className="text-2xl font-semibold theme-text-primary leading-tight">
-                                    {selectedMateria.nombre}
+                                <h3 className="text-xl font-semibold theme-text-primary">
+                                    ¿Retirar esta asignatura?
                                 </h3>
-                                <div className="flex gap-2 pt-1 text-xs theme-text-secondary">
-                                    <span className="glass-pill px-3 py-1 rounded-lg">
-                                        Semestre {ROMANOS[selectedMateria.semestre - 1]}
-                                    </span>
-                                    <span className="glass-pill px-3 py-1 rounded-lg">
-                                        {selectedMateria.uc} Unidades de Crédito
-                                    </span>
-                                </div>
                             </div>
+                            <button
+                                type="button"
+                                disabled={withdrawing}
+                                onClick={() => setWithdrawTarget(null)}
+                                className="apple-btn-glass w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
 
-                            <div className="space-y-2">
-                                <p className="text-[10px] uppercase tracking-[0.18em] theme-text-secondary">
-                                    Requisitos (Prelaciones)
-                                </p>
-                                {!selectedMateria.prelacion ? (
-                                    <div className="glass-pill p-3.5 rounded-xl text-xs theme-text-primary flex items-center gap-2">
-                                        <Unlock size={15} className="text-emerald-400" />
-                                        <span>Sin requisitos previos</span>
-                                    </div>
+                        <div className="apple-card p-4 rounded-2xl space-y-1">
+                            <p className="text-[11px] uppercase tracking-widest theme-text-accent font-semibold">
+                                {withdrawTarget.code} · Sección {withdrawTarget.sectionCode}
+                            </p>
+                            <p className="text-sm font-semibold theme-text-primary">
+                                {withdrawTarget.name}
+                            </p>
+                            <p className="text-xs theme-text-secondary">
+                                {withdrawTarget.credits} UC · {withdrawTarget.teacherName}
+                            </p>
+                        </div>
+
+                        <p className="text-xs theme-text-secondary leading-relaxed">
+                            Esta acción pasará la sección a estado <strong className="theme-text-primary">WITHDRAWN</strong> y la eliminará de tu horario y aula virtual. Recuerda que el límite es de máximo 2 retiros dentro de los primeros 21 días desde el inicio de clases.
+                        </p>
+
+                        <div className="flex gap-3">
+                            <button
+                                type="button"
+                                disabled={withdrawing}
+                                onClick={() => setWithdrawTarget(null)}
+                                className="apple-btn-glass flex-1 py-3 rounded-xl text-xs uppercase tracking-wider cursor-pointer"
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="button"
+                                disabled={withdrawing}
+                                onClick={handleConfirmWithdraw}
+                                className="flex-1 py-3 rounded-xl text-xs uppercase tracking-wider font-semibold bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+                            >
+                                {withdrawing ? (
+                                    <Loader2 size={15} className="animate-spin" />
                                 ) : (
-                                    <div className="glass-pill p-3.5 rounded-xl text-xs theme-text-primary flex items-center gap-2">
-                                        <GitBranch size={15} className="theme-text-accent" />
-                                        <span>{selectedMateria.prelacion}</span>
-                                    </div>
+                                    <LogOut size={15} />
                                 )}
-                            </div>
-
-                            <div className="pt-2">
-                                {estadoModal === 'aprobada' && (
-                                    <div className="w-full py-3.5 rounded-2xl text-xs bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex justify-center items-center gap-2">
-                                        <CheckCircle size={17} /> Asignatura ya aprobada
-                                    </div>
-                                )}
-
-                                {estadoModal === 'inscrita' && (
-                                    <button
-                                        onClick={() => handleToggleInscripcion(selectedMateria)}
-                                        className="apple-btn-glass w-full py-3.5 rounded-2xl text-xs uppercase tracking-wider text-rose-300 border-rose-400/30 flex justify-center items-center gap-2 cursor-pointer"
-                                    >
-                                        <LogOut size={16} /> Retirar Asignatura
-                                    </button>
-                                )}
-
-                                {estadoModal === 'disponible' && (
-                                    <button
-                                        onClick={() => handleToggleInscripcion(selectedMateria)}
-                                        className="apple-btn-primary w-full py-3.5 rounded-2xl text-xs uppercase tracking-wider flex justify-center items-center gap-2 cursor-pointer"
-                                    >
-                                        <span>Pre-Inscribir Asignatura</span>
-                                        <Plus size={16} />
-                                    </button>
-                                )}
-
-                                {estadoModal === 'bloqueada' && (
-                                    <p className="text-center text-xs text-rose-300">
-                                        No cumples con las prelaciones o Unidades de Crédito requeridas.
-                                    </p>
-                                )}
-
-                                {estadoModal === 'bloqueada-electiva' && (
-                                    <p className="text-center text-xs text-amber-300">
-                                        Ya tienes una electiva aprobada o pre-inscrita en este semestre.
-                                    </p>
-                                )}
-                            </div>
+                                <span>{withdrawing ? 'Retirando...' : 'Sí, Retirar'}</span>
+                            </button>
                         </div>
                     </div>
-                );
-            })()}
+                </div>
+            )}
 
             <style>{`
-                .nautilus-select {
+                .nautilus-input {
                     background: var(--glass-card-bg);
                     border: 1px solid var(--glass-border);
                     color: var(--text-primary);
+                    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+                }
+                .nautilus-input:focus {
+                    background: var(--glass-panel-bg);
+                    border-color: var(--glass-border-hover);
                 }
             `}</style>
         </div>
