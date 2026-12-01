@@ -17,7 +17,6 @@ import Classroom from './pages/Classroom/Classroom';
 import AdminPanel from './pages/Admin/AdminPanel';
 import Documents from './pages/Documents/Documents';
 import VerifyDocument from './pages/Documents/VerifyDocument';
-import PrivateRoute from './components/PrivateRoute';
 
 function App() {
     return (
