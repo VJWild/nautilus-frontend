@@ -76,6 +76,7 @@ const Onboarding = () => {
             ...onboardingData,
             mentionId: parseInt(e.target.value, 10),
         });
+        setApprovedSubjects(new Set())
     };
 
     // Filtrar asignaturas según la mención elegida
@@ -103,6 +104,42 @@ const Onboarding = () => {
         return subjectsForMencion
             .filter((s) => s.semester === subject.semester && s.type === 'ELECTIVE')
             .some((s) => currentApprovedSet.has(s.id));
+    };
+
+    // Devuelve los prerrequisitos que aún no han sido marcados
+    const getMissingPrerequisites = (subject, currentApprovedSet) => {
+        if (!subject.prerequisites || subject.prerequisites.length === 0) return [];
+        return subject.prerequisites
+            .map((p) => p.prerequisiteSubject)
+            .filter((prereq) => !currentApprovedSet.has(prereq.id));
+    };
+
+    // Combina bloqueo por electiva + bloqueo por prerrequisitos
+    const isSubjectDisabled = (subject, currentApprovedSet) => {
+        if (isElectiveDisabled(subject, currentApprovedSet)) return true;
+        return getMissingPrerequisites(subject, currentApprovedSet).length > 0;
+    };
+
+    // Desmarca una o varias materias y, en cascada, todas las que dependan de ellas
+    const removeWithDependents = (idsToRemove, currentSet) => {
+        const next = new Set(currentSet);
+        const queue = Array.isArray(idsToRemove) ? [...idsToRemove] : [idsToRemove];
+
+        while (queue.length > 0) {
+            const currentId = queue.shift();
+            if (!next.has(currentId)) continue;
+            next.delete(currentId);
+
+            subjectsForMencion.forEach((subj) => {
+                const dependsOnCurrent = subj.prerequisites?.some(
+                    (p) => p.prerequisiteSubject.id === currentId
+                );
+                if (dependsOnCurrent && next.has(subj.id)) {
+                    queue.push(subj.id);
+                }
+            });
+        }
+        return next;
     };
 
     const toggleSemesterCollapse = (sem) => {
@@ -445,14 +482,16 @@ const Onboarding = () => {
                                                         type="button"
                                                         onClick={() => {
                                                             setApprovedSubjects((prev) => {
-                                                                const next = new Set(prev);
                                                                 if (allSelected) {
-                                                                    subjects.forEach((m) => next.delete(m.id));
-                                                                } else {
-                                                                    subjects.forEach((m) => {
-                                                                        if (!isElectiveDisabled(m, next)) next.add(m.id);
-                                                                    });
+                                                                    return removeWithDependents(
+                                                                        subjects.map((m) => m.id),
+                                                                        prev
+                                                                    );
                                                                 }
+                                                                const next = new Set(prev);
+                                                                subjects.forEach((m) => {
+                                                                    if (!isSubjectDisabled(m, next)) next.add(m.id);
+                                                                });
                                                                 return next;
                                                             });
                                                         }}
@@ -466,7 +505,8 @@ const Onboarding = () => {
                                                     <div className="grid grid-cols-1 gap-2 pt-1">
                                                         {subjects.map((m) => {
                                                             const isSelected = approvedSubjects.has(m.id);
-                                                            const isBlocked = isElectiveDisabled(m, approvedSubjects);
+                                                            const missingPrereqs = getMissingPrerequisites(m, approvedSubjects);
+                                                            const isBlocked = !isSelected && isSubjectDisabled(m, approvedSubjects);
 
                                                             return (
                                                                 <div
@@ -474,9 +514,11 @@ const Onboarding = () => {
                                                                     onClick={() => {
                                                                         if (isBlocked) return;
                                                                         setApprovedSubjects((prev) => {
+                                                                            if (prev.has(m.id)) {
+                                                                                return removeWithDependents(m.id, prev);
+                                                                            }
                                                                             const n = new Set(prev);
-                                                                            if (n.has(m.id)) n.delete(m.id);
-                                                                            else n.add(m.id);
+                                                                            n.add(m.id);
                                                                             return n;
                                                                         });
                                                                     }}
@@ -500,6 +542,11 @@ const Onboarding = () => {
                                                                             )}
                                                                         </div>
                                                                         <p className="text-sm theme-text-primary">{m.name}</p>
+                                                                        {missingPrereqs.length > 0 && (
+                                                                            <p className="text-[10px] theme-text-secondary mt-0.5">
+                                                                                Requiere: {missingPrereqs.map((p) => p.name).join(', ')}
+                                                                            </p>
+                                                                        )}
                                                                     </div>
 
                                                                     <div
