@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, captureOwnerStack } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
     Anchor, ChevronRight, GraduationCap, CheckCircle,
@@ -6,9 +6,8 @@ import {
     Lock, Phone, Calendar, Loader2, Sun, Moon, ArrowLeft
 } from 'lucide-react';
 
-import {ROMANOS} from '../../mocks/data';
+import { ROMANOS } from '../../mocks/data';
 import nautilusApi from '../../api/nautilusApi';
-import { usePensum } from '../../context/PensumContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 
@@ -40,21 +39,19 @@ const Onboarding = () => {
 
     const navigate = useNavigate();
     const location = useLocation();
-    const {setSession} = useAuth();
-    const {theme, toggleTheme} = useTheme();
+    const { setSession } = useAuth();
+    const { theme, toggleTheme } = useTheme();
 
-    const {login} = usePensum();
     const credentials = location.state?.credentials;
     const catalog = location.state?.catalog;
 
-
-    //Si no viene de auth, lo redirige
+    // Si no viene de auth, lo redirige
     useEffect(() => {
-        if(!credentials || !catalog) navigate('/auth')
-    },[])
+        if (!credentials || !catalog) navigate('/auth');
+    }, [credentials, catalog, navigate]);
 
     const studentCode = credentials?.studentCode || '';
-    const detectedCareer = catalog?.career || {name: ''};
+    const detectedCareer = catalog?.career || { name: '' };
     const mentions = catalog?.mentions || [];
     const allCareerSubjects = catalog?.subjects || [];
 
@@ -64,7 +61,7 @@ const Onboarding = () => {
         birthDate: '',
         phoneNumber: '',
         careerId: detectedCareer.id,
-        mentionId: mentions[0]?.id || "",
+        mentionId: mentions[0]?.id || '',
     });
 
     const handleInputChange = (e) => {
@@ -76,7 +73,7 @@ const Onboarding = () => {
             ...onboardingData,
             mentionId: parseInt(e.target.value, 10),
         });
-        setApprovedSubjects(new Set())
+        setApprovedSubjects(new Set());
     };
 
     // Filtrar asignaturas según la mención elegida
@@ -84,7 +81,7 @@ const Onboarding = () => {
         return allCareerSubjects.filter(
             (m) => m.mentionId === null || m.mentionId === onboardingData.mentionId
         );
-    }, [onboardingData.mentionId]);
+    }, [allCareerSubjects, onboardingData.mentionId]);
 
     // Agrupar asignaturas por semestre
     const groupedSubjects = useMemo(() => {
@@ -166,7 +163,7 @@ const Onboarding = () => {
 
             const { data } = await nautilusApi.post('/auth/register', payload);
 
-            await setSession(data.accessToken)
+            await setSession(data.accessToken);
             navigate('/app');
         } catch (err) {
             const msg = err.response?.data?.message;
@@ -385,12 +382,12 @@ const Onboarding = () => {
                                         <div className="relative">
                                             {mentions.length > 0 && (
                                                 <select
-                                                name="mentionId"
-                                                value={onboardingData.mentionId}
-                                                onChange={handleMencionChange}
-                                                className="nautilus-input w-full px-4 py-4 rounded-2xl outline-none appearance-none cursor-pointer text-sm"
+                                                    name="mentionId"
+                                                    value={onboardingData.mentionId}
+                                                    onChange={handleMencionChange}
+                                                    className="nautilus-input w-full px-4 py-4 rounded-2xl outline-none appearance-none cursor-pointer text-sm"
                                                 >
-                                                    {mentions.map(m => (
+                                                    {mentions.map((m) => (
                                                         <option key={m.id} value={m.id} className="bg-[#112250] text-[#F5F4F0]">
                                                             {m.name}
                                                         </option>
@@ -399,16 +396,16 @@ const Onboarding = () => {
                                             )}
                                             {mentions.length === 0 && (
                                                 <select
-                                                name="mentionId"
-                                                value={onboardingData.mentionId}
-                                                onChange={handleMencionChange}
-                                                className="nautilus-input w-full px-4 py-4 rounded-2xl outline-none appearance-none cursor-pointer text-sm"
-                                                disabled
+                                                    name="mentionId"
+                                                    value={onboardingData.mentionId}
+                                                    onChange={handleMencionChange}
+                                                    className="nautilus-input w-full px-4 py-4 rounded-2xl outline-none appearance-none cursor-pointer text-sm"
+                                                    disabled
                                                 >
                                                     <option value="">Carrera sin menciones.</option>
                                                 </select>
                                             )}
-                                            
+
                                             <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 theme-text-secondary pointer-events-none" size={18} />
                                         </div>
                                     </div>

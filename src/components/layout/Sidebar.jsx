@@ -7,6 +7,7 @@ import {
     MessageSquare,
     FileText,
     FileCheck2,
+    Newspaper,
     Anchor,
     Power,
     ShieldCheck,
@@ -19,15 +20,19 @@ const MENU_BY_ROLE = {
         { id: '/app/inscripciones', icon: Book, label: 'Inscripción' },
         { id: '/app/horario', icon: Calendar, label: 'Mi Horario' },
         { id: '/app/aula-virtual', icon: MessageSquare, label: 'Aula Virtual' },
+        { id: '/app/noticias', icon: Newspaper, label: 'Noticias' },
         { id: '/app/documentos', icon: FileText, label: 'Documentos' },
     ],
     ADMIN: [
         { id: '/app/admin-panel', icon: ShieldCheck, label: 'Panel Admin', badge: 'Admin' },
+        { id: '/app/aula-virtual', icon: MessageSquare, label: 'Aula Virtual' },
+        { id: '/app/noticias', icon: Newspaper, label: 'Noticias' },
         { id: '/verificar', icon: FileCheck2, label: 'Verificar Doc.' },
     ],
     TEACHER: [
         { id: '/app', icon: User, label: 'Mi Tablero', badge: 'Docente' },
         { id: '/app/aula-virtual', icon: MessageSquare, label: 'Aula Virtual' },
+        { id: '/app/noticias', icon: Newspaper, label: 'Noticias' },
     ],
 };
 
@@ -73,7 +78,12 @@ const Sidebar = ({ isSidebarOpen }) => {
             {/* Navegación Principal */}
             <nav className="flex-1 py-6 px-3 space-y-2.5 overflow-y-auto custom-scrollbar overflow-x-hidden flex flex-col items-center">
                 {navItems.map((item) => {
-                    const isActive = location.pathname === item.id;
+                    const isActive =
+                        item.id === '/app'
+                            ? location.pathname === '/app'
+                            : location.pathname === item.id ||
+                              location.pathname.startsWith(`${item.id}/`);
+
                     return (
                         <Link
                             key={item.id}

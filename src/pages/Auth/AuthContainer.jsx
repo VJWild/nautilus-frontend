@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Anchor, User, Lock, Mail, ChevronRight, ArrowLeft,
@@ -30,8 +30,8 @@ const FloatingInput = ({ label, name, type = 'text', icon: Icon, value, onChange
 
 const AuthContainer = () => {
     const navigate = useNavigate();
-    const {setSession} = useAuth();
-    const {theme, toggleTheme} = useTheme();
+    const { setSession } = useAuth();
+    const { theme, toggleTheme } = useTheme();
 
     const [isLogin, setIsLogin] = useState(true);
     const [showLoginContent, setShowLoginContent] = useState(true);
@@ -68,31 +68,32 @@ const AuthContainer = () => {
     const handleAction = async (e) => {
         e.preventDefault();
         setIsLoading(true);
+        setError('');
 
         const cleanCode = formData.studentCode.trim().toUpperCase();
         try {
-            if(showLoginContent){
-                const { data } = await nautilusApi.post('/auth/login',{
-                    studentCode: cleanCode, 
-                    password: formData.password
-                })
-                
+            if (showLoginContent) {
+                const { data } = await nautilusApi.post('/auth/login', {
+                    studentCode: cleanCode,
+                    password: formData.password,
+                });
 
-                await setSession(data.accessToken)
-                navigate('/app')
+                const loggedUser = await setSession(data.accessToken);
+                const role = String(loggedUser?.role || '').toUpperCase();
+                navigate(role === 'ADMIN' ? '/app/admin-panel' : '/app');
             } else {
-                if(!(/^[A-Z]{3,6}-\d{6,10}$/.test(cleanCode)) ){
-                    setError('Formato de código estudiantil incorrecto')
-                    return
+                if (!/^[A-Z]{3,6}-\d{6,10}$/.test(cleanCode)) {
+                    setError('Formato de código estudiantil incorrecto');
+                    return;
                 }
 
-                if(!formData.password.length >= 6){
-                    setError('La contraseña debe tener más de 6 carácteres')
-                    return
+                if (formData.password.length < 6) {
+                    setError('La contraseña debe tener al menos 6 caracteres');
+                    return;
                 }
 
-                const careerCode = cleanCode.split('-')[0]
-                const {data: catalog} = await nautilusApi.get(`/careers/${careerCode}/catalog`);
+                const careerCode = cleanCode.split('-')[0];
+                const { data: catalog } = await nautilusApi.get(`/careers/${careerCode}/catalog`);
                 navigate('/onboarding', {
                     state: {
                         credentials: {
@@ -104,8 +105,7 @@ const AuthContainer = () => {
                     },
                 });
             }
-        }
-        catch (err) {
+        } catch (err) {
             const backendMsg = err.response?.data?.message;
             setError(Array.isArray(backendMsg) ? backendMsg[0] : backendMsg || 'Error al conectar con el servidor');
         } finally {
@@ -132,13 +132,9 @@ const AuthContainer = () => {
                     aria-label="Cambiar tema"
                 >
                     {theme === 'dark' ? (
-                        <>
-                            <Sun size={15} className="text-[#E7E2CE]" />
-                        </>
+                        <Sun size={15} className="text-[#E7E2CE]" />
                     ) : (
-                        <>
-                            <Moon size={15} className="text-[#112250]" />
-                        </>
+                        <Moon size={15} className="text-[#112250]" />
                     )}
                 </button>
             </header>
@@ -242,9 +238,9 @@ const AuthContainer = () => {
                                                     <AlertCircle size={13} className="theme-text-accent" /> REQUISITOS:
                                                 </p>
                                                 <ul className="space-y-1 theme-text-secondary text-[11px] font-normal">
-                                                    <li>• Mínimo 8 caracteres</li>
-                                                    <li>• Al menos 1 Mayúscula</li>
-                                                    <li>• 1 Carácter especial</li>
+                                                    <li>• Mínimo 6 caracteres</li>
+                                                    <li>• Formato: CARRERA-CÉDULA</li>
+                                                    <li>• Docentes: PROF-CÉDULA</li>
                                                 </ul>
                                             </div>
                                         )}
@@ -258,7 +254,7 @@ const AuthContainer = () => {
                                             ¿Olvidaste tu contraseña?
                                         </button>
                                     </div>
-                                        
+
                                     {error && (
                                         <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
                                             <AlertCircle size={16} className="shrink-0" />

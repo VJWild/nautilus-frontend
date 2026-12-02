@@ -12,7 +12,7 @@ import {
     Loader2,
     X,
 } from 'lucide-react';
-import nautilusApi from '../../../api/nautilusApi';
+import nautilusApi, { extractApiError } from '../../../api/nautilusApi';
 
 const EMPTY_TEACHER_FORM = {
     nationalId: '',
@@ -31,14 +31,6 @@ const formatDateLabel = (isoString) => {
     const [year, month, day] = String(isoString).slice(0, 10).split('-');
     if (!year || !month || !day) return isoString;
     return `${day}/${month}/${year}`;
-};
-
-const extractApiError = (err, fallback) => {
-    const data = err?.response?.data;
-    if (!data) return fallback;
-    if (Array.isArray(data.message)) return data.message.join(' · ');
-    if (typeof data.message === 'string') return data.message;
-    return fallback;
 };
 
 const TeachersTab = ({ teachers, loadingTeachers, onRefreshTeachers, showFeedback }) => {
@@ -116,9 +108,10 @@ const TeachersTab = ({ teachers, loadingTeachers, onRefreshTeachers, showFeedbac
                 showFeedback('success', `Datos de ${payload.firstName} ${payload.lastName} actualizados.`);
             } else {
                 await nautilusApi.post('/teachers', payload);
+                const initials = `${(payload.firstName[0] || '').toUpperCase()}${(payload.lastName[0] || '').toUpperCase()}`;
                 const generatedHint = payload.password
                     ? 'con contraseña personalizada'
-                    : `con clave temporal ${cleanCedula}${payload.firstName[0] || ''}${payload.lastName[0] || ''}`;
+                    : `con clave temporal ${cleanCedula}${initials}`;
                 showFeedback('success', `Docente registrado (PROF-${cleanCedula}) ${generatedHint}.`);
             }
             setTeacherModalOpen(false);
@@ -148,8 +141,8 @@ const TeachersTab = ({ teachers, loadingTeachers, onRefreshTeachers, showFeedbac
 
     const defaultPasswordPreview = useMemo(() => {
         const ced = teacherForm.nationalId.replace(/\D/g, '');
-        const f = teacherForm.firstName.trim()[0] || '';
-        const l = teacherForm.lastName.trim()[0] || '';
+        const f = (teacherForm.firstName.trim()[0] || '').toUpperCase();
+        const l = (teacherForm.lastName.trim()[0] || '').toUpperCase();
         if (!ced || !f || !l) return 'Cédula + InicialNombre + InicialApellido';
         return `${ced}${f}${l}`;
     }, [teacherForm.nationalId, teacherForm.firstName, teacherForm.lastName]);

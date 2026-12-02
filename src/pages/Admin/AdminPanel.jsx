@@ -1,34 +1,35 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
     ShieldCheck,
     Calendar,
     Users,
     Layers,
     FileSpreadsheet,
+    Newspaper,
     CheckCircle2,
     AlertCircle,
     X,
 } from 'lucide-react';
-import nautilusApi from '../../api/nautilusApi';
+import nautilusApi, { extractApiError } from '../../api/nautilusApi';
 import { usePensum } from '../../context/PensumContext';
 
 import AcademicTermsTab from './components/AcademicTermsTab';
 import TeachersTab from './components/TeachersTab';
 import SectionsTab from './components/SectionsTab';
 import ExcelImportTab from './components/ExcelImportTab';
+import NewsTab from './components/NewsTab';
 
-const extractApiError = (err, fallback) => {
-    const data = err?.response?.data;
-    if (!data) return fallback;
-    if (Array.isArray(data.message)) return data.message.join(' · ');
-    if (typeof data.message === 'string') return data.message;
-    return fallback;
-};
+const VALID_TABS = new Set(['periodos', 'profesores', 'secciones', 'importar', 'noticias']);
 
 const AdminPanel = () => {
+    const location = useLocation();
     const { activeTerm, refreshActiveTerm } = usePensum();
 
-    const [activeTab, setActiveTab] = useState('periodos'); // 'periodos' | 'profesores' | 'secciones' | 'importar'
+    const [activeTab, setActiveTab] = useState(() => {
+        const requested = location.state?.activeTab;
+        return VALID_TABS.has(requested) ? requested : 'periodos';
+    });
     const [feedback, setFeedback] = useState(null);
 
     // Estado compartido entre módulos
@@ -39,7 +40,15 @@ const AdminPanel = () => {
     const [loadingTeachers, setLoadingTeachers] = useState(false);
 
     const [sectionsCount, setSectionsCount] = useState(null);
+    const [newsCount, setNewsCount] = useState(null);
     const [presetSectionTermId, setPresetSectionTermId] = useState('');
+
+    useEffect(() => {
+        const requested = location.state?.activeTab;
+        if (VALID_TABS.has(requested)) {
+            setActiveTab(requested);
+        }
+    }, [location.state]);
 
     const showFeedback = useCallback((type, text) => {
         setFeedback({ type, text });
@@ -75,10 +84,24 @@ const AdminPanel = () => {
         }
     }, [showFeedback]);
 
+    const fetchNewsCount = useCallback(async () => {
+        try {
+            const { data } = await nautilusApi.get('/news/admin/all', {
+                params: { page: 1, limit: 1 },
+            });
+            if (typeof data?.meta?.total === 'number') {
+                setNewsCount(data.meta.total);
+            }
+        } catch {
+            // Silencioso; NewsTab mostrará cualquier error al abrir la pestaña
+        }
+    }, []);
+
     useEffect(() => {
         fetchTerms();
         fetchTeachers();
-    }, [fetchTerms, fetchTeachers]);
+        fetchNewsCount();
+    }, [fetchTerms, fetchTeachers, fetchNewsCount]);
 
     const handleViewImportedSections = (termId) => {
         setPresetSectionTermId(String(termId));
@@ -90,6 +113,7 @@ const AdminPanel = () => {
         { id: 'profesores', icon: Users, label: 'Profesores', count: teachers.length },
         { id: 'secciones', icon: Layers, label: 'Secciones y Horarios', count: sectionsCount },
         { id: 'importar', icon: FileSpreadsheet, label: 'Importar Excel' },
+        { id: 'noticias', icon: Newspaper, label: 'Noticias', count: newsCount },
     ];
 
     return (
@@ -102,7 +126,7 @@ const AdminPanel = () => {
                         <span>Panel Administrador</span>
                     </h2>
                     <p className="theme-text-secondary font-normal text-xs sm:text-sm mt-1">
-                        Gestión académica integral UMC: períodos, cuerpo docente, secciones e importación masiva.
+                        Gestión académica integral UMC: períodos, cuerpo docente, secciones, horarios y noticias institucionales.
                     </p>
                 </div>
 
@@ -218,6 +242,13 @@ const AdminPanel = () => {
                     activeTerm={activeTerm}
                     onRefreshTeachers={fetchTeachers}
                     onViewImportedSections={handleViewImportedSections}
+                    showFeedback={showFeedback}
+                />
+            )}
+
+            {activeTab === 'noticias' && (
+                <NewsTab
+                    onCountChange={setNewsCount}
                     showFeedback={showFeedback}
                 />
             )}

@@ -1,22 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Anchor, ChevronRight, Sun, Moon } from 'lucide-react';
+import { useTheme } from '../../context/ThemeContext';
 
 const Welcome = () => {
     const navigate = useNavigate();
-
-    const [theme, setTheme] = useState(() => {
-        return localStorage.getItem('miumc_theme') || 'dark';
-    });
-
-    useEffect(() => {
-        document.documentElement.setAttribute('data-theme', theme);
-        localStorage.setItem('miumc_theme', theme);
-    }, [theme]);
-
-    const toggleTheme = () => {
-        setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-    };
+    const { theme, toggleTheme } = useTheme();
 
     return (
         <div className="min-h-screen w-full bg-atmosphere flex flex-col justify-between relative overflow-hidden p-6 md:p-10 select-none">
@@ -37,15 +26,9 @@ const Welcome = () => {
                     aria-label="Cambiar tema"
                 >
                     {theme === 'dark' ? (
-                        <>
-                            <Sun size={15} className="text-[#E7E2CE]" />
-
-                        </>
+                        <Sun size={15} className="text-[#E7E2CE]" />
                     ) : (
-                        <>
-                            <Moon size={15} className="text-[#112250]" />
-
-                        </>
+                        <Moon size={15} className="text-[#112250]" />
                     )}
                 </button>
             </header>

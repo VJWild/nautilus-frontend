@@ -17,6 +17,7 @@ import Classroom from './pages/Classroom/Classroom';
 import AdminPanel from './pages/Admin/AdminPanel';
 import Documents from './pages/Documents/Documents';
 import VerifyDocument from './pages/Documents/VerifyDocument';
+import News from './pages/News/News';
 
 function App() {
     return (
@@ -76,8 +77,24 @@ function App() {
                                 <Route
                                     path="aula-virtual"
                                     element={
-                                        <PrivateRoute allowedRoles={['STUDENT', 'TEACHER']}>
+                                        <PrivateRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}>
                                             <Classroom />
+                                        </PrivateRoute>
+                                    }
+                                />
+                                <Route
+                                    path="noticias"
+                                    element={
+                                        <PrivateRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}>
+                                            <News />
+                                        </PrivateRoute>
+                                    }
+                                />
+                                <Route
+                                    path="noticias/:id"
+                                    element={
+                                        <PrivateRoute allowedRoles={['STUDENT', 'TEACHER', 'ADMIN']}>
+                                            <News />
                                         </PrivateRoute>
                                     }
                                 />

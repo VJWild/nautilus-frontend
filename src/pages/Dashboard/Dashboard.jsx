@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
     Target,
@@ -13,7 +13,14 @@ import {
     GraduationCap,
     FileText,
     MessageSquare,
+    Newspaper,
+    Users,
+    Layers,
+    ClipboardList,
+    Image as ImageIcon,
+    Loader2,
 } from 'lucide-react';
+import nautilusApi, { resolveMediaUrl } from '../../api/nautilusApi';
 import { useAuth } from '../../context/AuthContext';
 import { usePensum } from '../../context/PensumContext';
 
@@ -21,6 +28,93 @@ const timeToMinutes = (hhmm = '08:00') => {
     const [h, m] = String(hhmm).split(':').map(Number);
     return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
 };
+
+const formatNewsDate = (isoString) => {
+    if (!isoString) return '';
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleDateString('es-VE', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    });
+};
+
+const NewsWidget = ({ latestNews, loadingNews, onOpenArticle }) => (
+    <div className="glass-panel rounded-[2.25rem] p-6 md:p-8 space-y-5">
+        <div className="flex items-center justify-between gap-3">
+            <h3 className="text-lg font-semibold theme-text-primary flex items-center gap-2.5">
+                <Newspaper className="theme-text-accent" size={20} />
+                <span>Novedades Institucionales</span>
+            </h3>
+            <Link
+                to="/app/noticias"
+                className="apple-btn-glass px-3.5 py-1.5 rounded-full text-[11px] uppercase tracking-wider flex items-center gap-1"
+            >
+                <span>Ver todas</span>
+                <ChevronRight size={13} />
+            </Link>
+        </div>
+
+        {loadingNews ? (
+            <div className="py-10 flex items-center justify-center gap-2.5 text-xs theme-text-secondary">
+                <Loader2 size={18} className="animate-spin theme-text-accent" />
+                <span>Cargando novedades...</span>
+            </div>
+        ) : latestNews.length === 0 ? (
+            <div className="glass-pill rounded-2xl p-7 text-center text-xs theme-text-secondary font-normal">
+                No hay comunicados institucionales publicados por el momento.
+            </div>
+        ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {latestNews.map((item) => {
+                    const imageUrl = resolveMediaUrl(item.mediaAsset?.fileUrl);
+                    return (
+                        <article
+                            key={item.id}
+                            onClick={() => onOpenArticle(item.id)}
+                            className="apple-card rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer group"
+                        >
+                            <div>
+                                <div className="h-36 w-full overflow-hidden border-b border-current/10 relative flex items-center justify-center bg-current/5">
+                                    {imageUrl ? (
+                                        <img
+                                            src={imageUrl}
+                                            alt={item.title}
+                                            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+                                        />
+                                    ) : (
+                                        <ImageIcon size={24} className="theme-text-secondary opacity-40" />
+                                    )}
+                                    <span className="absolute top-2.5 left-2.5 glass-pill px-2.5 py-0.5 rounded-full text-[10px] theme-text-primary">
+                                        {formatNewsDate(item.publishedAt)}
+                                    </span>
+                                </div>
+                                <div className="p-4 space-y-1.5">
+                                    <h4 className="text-sm font-semibold theme-text-primary leading-snug line-clamp-2">
+                                        {item.title}
+                                    </h4>
+                                    <p className="text-xs theme-text-secondary font-normal line-clamp-2">
+                                        {item.summary}
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="px-4 py-3 border-t border-current/10 flex items-center justify-end text-[11px] theme-text-accent uppercase tracking-wider">
+                                <span className="flex items-center gap-1">
+                                    Leer comunicado
+                                    <ChevronRight
+                                        size={13}
+                                        className="transition-transform group-hover:translate-x-1"
+                                    />
+                                </span>
+                            </div>
+                        </article>
+                    );
+                })}
+            </div>
+        )}
+    </div>
+);
 
 const Dashboard = () => {
     const { user, loadingAuth } = useAuth();
@@ -36,6 +130,85 @@ const Dashboard = () => {
     } = usePensum();
 
     const navigate = useNavigate();
+
+    // Últimas 3 noticias publicadas (GET /news?page=1&limit=3)
+    const [latestNews, setLatestNews] = useState([]);
+    const [loadingNews, setLoadingNews] = useState(false);
+
+    // Secciones asignadas al docente (GET /classroom/sections)
+    const [teacherSections, setTeacherSections] = useState([]);
+    const [loadingTeacherSections, setLoadingTeacherSections] = useState(false);
+
+    const userRole = String(user?.role || '').toUpperCase();
+
+    useEffect(() => {
+        if (!user) return;
+        let cancelled = false;
+
+        const fetchLatestNews = async () => {
+            setLoadingNews(true);
+            try {
+                const { data } = await nautilusApi.get('/news', {
+                    params: { page: 1, limit: 3 },
+                });
+                if (!cancelled) {
+                    setLatestNews(Array.isArray(data?.data) ? data.data : []);
+                }
+            } catch {
+                if (!cancelled) setLatestNews([]);
+            } finally {
+                if (!cancelled) setLoadingNews(false);
+            }
+        };
+
+        fetchLatestNews();
+        return () => {
+            cancelled = true;
+        };
+    }, [user]);
+
+    useEffect(() => {
+        if (!user || userRole !== 'TEACHER') {
+            setTeacherSections([]);
+            return;
+        }
+        let cancelled = false;
+
+        const fetchTeacherSections = async () => {
+            setLoadingTeacherSections(true);
+            try {
+                const { data } = await nautilusApi.get('/classroom/sections');
+                if (!cancelled) {
+                    setTeacherSections(Array.isArray(data) ? data : []);
+                }
+            } catch {
+                if (!cancelled) setTeacherSections([]);
+            } finally {
+                if (!cancelled) setLoadingTeacherSections(false);
+            }
+        };
+
+        fetchTeacherSections();
+        return () => {
+            cancelled = true;
+        };
+    }, [user, userRole]);
+
+    const teacherStats = useMemo(() => {
+        const totalStudents = teacherSections.reduce(
+            (acc, s) => acc + Number(s._count?.enrollments || 0),
+            0
+        );
+        const totalAssignments = teacherSections.reduce(
+            (acc, s) => acc + Number(s._count?.assignments || 0),
+            0
+        );
+        const totalPosts = teacherSections.reduce(
+            (acc, s) => acc + Number(s._count?.classroomPosts || 0),
+            0
+        );
+        return { totalStudents, totalAssignments, totalPosts };
+    }, [teacherSections]);
 
     // Calcular las próximas 4 sesiones de clase ordenadas desde el día y hora actuales
     const upcomingClasses = useMemo(() => {
@@ -86,10 +259,11 @@ const Dashboard = () => {
         );
     }
 
-    // Vista ejecutiva para docentes (rol TEACHER)
-    if (String(user.role).toUpperCase() === 'TEACHER') {
+    // --- VISTA EJECUTIVA PARA DOCENTES (ROL TEACHER) ---
+    if (userRole === 'TEACHER') {
         return (
             <div className="max-w-6xl mx-auto space-y-6 pb-10">
+                {/* Banner Docente */}
                 <div className="glass-panel rounded-[2.25rem] p-6 md:p-9 relative overflow-hidden">
                     <div className="absolute right-4 -bottom-8 opacity-10 pointer-events-none">
                         <Anchor size={210} />
@@ -114,28 +288,136 @@ const Dashboard = () => {
                     </div>
                 </div>
 
-                <div className="glass-panel rounded-[2.25rem] p-6 md:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div>
-                        <h3 className="text-lg font-semibold theme-text-primary flex items-center gap-2.5">
-                            <MessageSquare size={20} className="theme-text-accent" />
-                            <span>Aula Virtual Docente</span>
-                        </h3>
-                        <p className="text-xs theme-text-secondary mt-1">
-                            Accede a tus espacios académicos asignados por Control de Estudios.
-                        </p>
+                {/* KPIs Docentes */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="apple-card p-6 rounded-[2rem] flex items-center gap-4">
+                        <div className="w-12 h-12 rounded-2xl glass-pill flex items-center justify-center theme-text-accent shrink-0">
+                            <Layers size={22} />
+                        </div>
+                        <div>
+                            <span className="text-2xl font-semibold theme-text-primary block">
+                                {teacherSections.length}
+                            </span>
+                            <p className="text-[11px] theme-text-secondary uppercase tracking-[0.14em]">
+                                Secciones Asignadas
+                            </p>
+                        </div>
                     </div>
-                    <Link
-                        to="/app/aula-virtual"
-                        className="apple-btn-primary px-6 py-3 rounded-2xl text-xs uppercase tracking-wider flex items-center gap-2"
-                    >
-                        <span>Ir al Aula Virtual</span>
-                        <ChevronRight size={15} />
-                    </Link>
+
+                    <div className="apple-card p-6 rounded-[2rem] flex items-center gap-4">
+                        <div className="w-12 h-12 rounded-2xl glass-pill flex items-center justify-center text-emerald-400 shrink-0">
+                            <Users size={22} />
+                        </div>
+                        <div>
+                            <span className="text-2xl font-semibold theme-text-primary block">
+                                {teacherStats.totalStudents}
+                            </span>
+                            <p className="text-[11px] theme-text-secondary uppercase tracking-[0.14em]">
+                                Estudiantes Activos
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="apple-card p-6 rounded-[2rem] flex items-center gap-4">
+                        <div className="w-12 h-12 rounded-2xl glass-pill flex items-center justify-center text-amber-300 shrink-0">
+                            <ClipboardList size={22} />
+                        </div>
+                        <div>
+                            <span className="text-2xl font-semibold theme-text-primary block">
+                                {teacherStats.totalAssignments}
+                            </span>
+                            <p className="text-[11px] theme-text-secondary uppercase tracking-[0.14em]">
+                                Evaluaciones Creadas
+                            </p>
+                        </div>
+                    </div>
                 </div>
+
+                {/* Mis Cátedras del Período */}
+                <div className="glass-panel rounded-[2.25rem] p-6 md:p-8 space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <h3 className="text-lg font-semibold theme-text-primary flex items-center gap-2.5">
+                                <MessageSquare size={20} className="theme-text-accent" />
+                                <span>Mis Aulas Virtuales</span>
+                            </h3>
+                            <p className="text-xs theme-text-secondary font-normal mt-0.5">
+                                Selecciona una sección para gestionar su tablón, evaluaciones y libreta.
+                            </p>
+                        </div>
+                        <Link
+                            to="/app/aula-virtual"
+                            className="apple-btn-primary px-5 py-2.5 rounded-2xl text-xs uppercase tracking-wider flex items-center gap-2 w-fit"
+                        >
+                            <span>Abrir Aula Virtual</span>
+                            <ChevronRight size={15} />
+                        </Link>
+                    </div>
+
+                    {loadingTeacherSections ? (
+                        <div className="py-10 flex items-center justify-center gap-2.5 text-xs theme-text-secondary">
+                            <Loader2 size={18} className="animate-spin theme-text-accent" />
+                            <span>Cargando cátedras asignadas...</span>
+                        </div>
+                    ) : teacherSections.length === 0 ? (
+                        <div className="glass-pill rounded-2xl p-8 text-center text-xs theme-text-secondary font-normal">
+                            No tienes secciones asignadas en el período académico activo.
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {teacherSections.map((sec) => (
+                                <div
+                                    key={sec.id}
+                                    onClick={() =>
+                                        navigate('/app/aula-virtual', {
+                                            state: { sectionId: sec.id },
+                                        })
+                                    }
+                                    className="apple-card rounded-2xl p-5 space-y-3 cursor-pointer relative overflow-hidden group"
+                                >
+                                    <div
+                                        className="absolute top-0 left-0 right-0 h-1"
+                                        style={{ backgroundColor: sec.colorHex || '#3B82F6' }}
+                                    />
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="glass-pill text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-md theme-text-accent">
+                                            {sec.subject?.code}
+                                        </span>
+                                        <span className="text-[11px] theme-text-secondary">
+                                            Sec. {sec.code}
+                                        </span>
+                                    </div>
+                                    <h4 className="text-sm font-semibold theme-text-primary leading-snug line-clamp-2">
+                                        {sec.subject?.name}
+                                    </h4>
+                                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-current/10 text-[11px] theme-text-secondary">
+                                        <span className="glass-pill px-2.5 py-1 rounded-lg">
+                                            {sec._count?.enrollments ?? 0} alumnos
+                                        </span>
+                                        <span className="glass-pill px-2.5 py-1 rounded-lg">
+                                            {sec._count?.classroomPosts ?? 0} avisos
+                                        </span>
+                                        <span className="glass-pill px-2.5 py-1 rounded-lg">
+                                            {sec._count?.assignments ?? 0} eval.
+                                        </span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                {/* Novedades Institucionales */}
+                <NewsWidget
+                    latestNews={latestNews}
+                    loadingNews={loadingNews}
+                    onOpenArticle={(id) => navigate(`/app/noticias/${id}`)}
+                />
             </div>
         );
     }
 
+    // --- VISTA ESTUDIANTIL (ROL STUDENT) ---
     const TOTAL_UC_CARRERA = totalesCarrera?.uc || 0;
     const TOTAL_MATERIAS_CARRERA = totalesCarrera?.materias || 0;
 
@@ -467,6 +749,13 @@ const Dashboard = () => {
                     </div>
                 </div>
             </div>
+
+            {/* 4. Novedades Institucionales */}
+            <NewsWidget
+                latestNews={latestNews}
+                loadingNews={loadingNews}
+                onOpenArticle={(id) => navigate(`/app/noticias/${id}`)}
+            />
 
             <style>{`
                 .nautilus-progress-emerald {

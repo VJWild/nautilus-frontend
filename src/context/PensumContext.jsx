@@ -342,11 +342,30 @@ export const PensumProvider = ({ children }) => {
         return materiasInscritas.reduce((acc, item) => acc + Number(item.credits || 0), 0);
     }, [materiasInscritas]);
 
+    // Índice de Rendimiento Académico (IRA) ponderado por UC (idéntico a UPE-011)
     const indiceAcademico = useMemo(() => {
         const gradedRecords = (user?.academicRecords || []).filter(
-            (r) => r.finalGrade !== null && r.finalGrade !== undefined
+            (r) =>
+                r.finalGrade !== null &&
+                r.finalGrade !== undefined &&
+                ['PASSED', 'FAILED'].includes(String(r.status || '').toUpperCase())
         );
         if (gradedRecords.length === 0) return null;
+
+        let weightedSum = 0;
+        let gradedCredits = 0;
+
+        gradedRecords.forEach((r) => {
+            const credits = Number(r.subject?.credits || 0);
+            if (credits > 0) {
+                weightedSum += Number(r.finalGrade) * credits;
+                gradedCredits += credits;
+            }
+        });
+
+        if (gradedCredits > 0) {
+            return (weightedSum / gradedCredits).toFixed(2);
+        }
 
         const total = gradedRecords.reduce((acc, r) => acc + Number(r.finalGrade), 0);
         return (total / gradedRecords.length).toFixed(2);

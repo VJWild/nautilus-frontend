@@ -16,20 +16,29 @@ const formatUser = (rawUser) => {
     if (!rawUser) return null;
 
     const fullName = `${rawUser.firstName} ${rawUser.lastName}`.trim();
-    const avatar = fullName
-        .split(' ')
-        .filter(Boolean)
-        .map((n) => n[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2) || 'UM';
+    const avatar =
+        fullName
+            .split(' ')
+            .filter(Boolean)
+            .map((n) => n[0])
+            .join('')
+            .toUpperCase()
+            .slice(0, 2) || 'UM';
+
+    const role = String(rawUser.role || '').toUpperCase();
+    const formattedCode =
+        role === 'ADMIN'
+            ? `ADMIN-${rawUser.nationalId}`
+            : role === 'TEACHER'
+                ? `PROF-${rawUser.nationalId}`
+                : rawUser.career?.code
+                    ? `${rawUser.career.code}-${rawUser.nationalId}`
+                    : rawUser.nationalId;
 
     return {
         ...rawUser,
         name: fullName,
-        code: rawUser.career?.code
-            ? `${rawUser.career.code}-${rawUser.nationalId}`
-            : rawUser.nationalId,
+        code: formattedCode,
         careerName: rawUser.career?.name || '',
         careerCode: rawUser.career?.code || '',
         mentionName: rawUser.mention?.name || null,
