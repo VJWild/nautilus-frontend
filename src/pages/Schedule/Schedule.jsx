@@ -510,7 +510,7 @@ const Schedule = () => {
                             {isTeacher
                                 ? 'Mi Horario de Cátedras'
                                 : mockupMode
-                                    ? 'Planificador de Maqueta'
+                                    ? 'Planificador de Horarios'
                                     : 'Mi Horario de Clases'}
                         </span>
                     </h2>
@@ -1665,7 +1665,7 @@ const Schedule = () => {
                                         className="apple-btn-primary flex-1 py-3.5 rounded-2xl text-xs uppercase tracking-wider font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                                     >
                                         <Trash2 size={14} />
-                                        <span>Quitar de Maqueta</span>
+                                        <span>Quitar</span>
                                     </button>
                                 )}
                             </div>
