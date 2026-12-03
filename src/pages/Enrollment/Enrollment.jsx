@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
     BookOpen,
@@ -192,6 +193,19 @@ const Enrollment = () => {
             return a.startTime.localeCompare(b.startTime);
         });
     }, [selectedEntries]);
+
+    // Agrupar bloques de la vista previa por día para el modal de confirmación
+    const previewBlocksByDay = useMemo(() => {
+        const map = new Map();
+        previewBlocks.forEach((b) => {
+            const key = b.dayIndex ?? b.dayLabel;
+            if (!map.has(key)) {
+                map.set(key, { dayIndex: b.dayIndex, dayLabel: b.dayLabel, blocks: [] });
+            }
+            map.get(key).blocks.push(b);
+        });
+        return Array.from(map.values()).sort((a, b) => a.dayIndex - b.dayIndex);
+    }, [previewBlocks]);
 
     // Seleccionar / cambiar / deseleccionar sección de una asignatura
     const handleSelectSection = (subject, section) => {
@@ -885,147 +899,266 @@ const Enrollment = () => {
                 </div>
             )}
 
-            {/* MODAL: VISTA PREVIA Y CONFIRMACIÓN DE INSCRIPCIÓN ÚNICA */}
-            {confirmModalOpen && (
-                <div
-                    className="fixed inset-0 bg-[#112250]/75 backdrop-blur-md z-50 flex items-center justify-center p-4"
-                    onClick={() => !submitting && setConfirmModalOpen(false)}
-                >
+            {/* MODAL PORTALIZADO: VISTA PREVIA Y CONFIRMACIÓN DE INSCRIPCIÓN ÚNICA */}
+            {confirmModalOpen &&
+                createPortal(
                     <div
-                        className="glass-panel rounded-[2.5rem] w-full max-w-2xl overflow-hidden max-h-[92vh] flex flex-col"
-                        onClick={(e) => e.stopPropagation()}
+                        className="fixed inset-0 nautilus-modal-overlay z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6"
+                        onClick={() => !submitting && setConfirmModalOpen(false)}
                     >
-                        <div className="p-6 md:p-8 border-b border-current/10 flex justify-between items-center shrink-0">
-                            <div>
-                                <span className="text-[10px] uppercase tracking-[0.2em] theme-text-accent block mb-1">
-                                    Período {term?.name} · {selectedCredits} / {maxCredits} UC
-                                </span>
-                                <h3 className="text-2xl font-semibold theme-text-primary">
-                                    Confirmar Inscripción
-                                </h3>
-                            </div>
-                            <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => setConfirmModalOpen(false)}
-                                className="apple-btn-glass w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"
-                            >
-                                <X size={18} />
-                            </button>
-                        </div>
+                        <div
+                            className="nautilus-modal w-full sm:max-w-4xl rounded-t-[2rem] sm:rounded-[2.5rem] max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            {/* Cabecera Fija */}
+                            <div className="enroll-confirm-header px-5 pt-4 pb-5 sm:px-8 sm:py-6 border-b border-current/10 shrink-0 space-y-4">
+                                {/* Indicador táctil móvil */}
+                                <div className="w-10 h-1 rounded-full bg-current opacity-20 mx-auto sm:hidden" />
 
-                        <div className="p-6 md:p-8 overflow-y-auto custom-scrollbar space-y-5">
-                            {/* Aviso de intento único */}
-                            <div className="apple-card border border-amber-400/35 bg-amber-500/10 p-4 rounded-2xl flex items-start gap-3">
-                                <AlertTriangle size={18} className="text-amber-300 shrink-0 mt-0.5" />
-                                <p className="text-xs theme-text-primary leading-relaxed">
-                                    <strong>Proceso único por semestre:</strong> una vez confirmada tu inscripción, no podrás agregar nuevas materias en este período. Revisa cuidadosamente tus secciones y horarios antes de enviar.
-                                </p>
-                            </div>
-
-                            {/* Alertas de choque local */}
-                            {localConflicts.length > 0 && (
-                                <div className="apple-card border border-rose-400/40 bg-rose-500/10 p-4 rounded-2xl space-y-1.5">
-                                    <p className="text-xs font-semibold text-rose-300 uppercase tracking-wider">
-                                        Choques de horario detectados
-                                    </p>
-                                    {localConflicts.map((c, idx) => (
-                                        <p key={idx} className="text-xs theme-text-primary">
-                                            • {c}
+                                <div className="flex items-start justify-between gap-4">
+                                    <div className="space-y-1 min-w-0">
+                                        <span className="inline-flex items-center gap-2 glass-pill px-3 py-1 rounded-full text-[10px] uppercase tracking-[0.2em] theme-text-accent">
+                                            <Calendar size={12} />
+                                            <span>Período {term?.name}</span>
+                                        </span>
+                                        <h3 className="text-xl sm:text-2xl font-semibold theme-text-primary tracking-tight">
+                                            Confirmar Inscripción
+                                        </h3>
+                                        <p className="text-xs theme-text-secondary font-normal">
+                                            Verifica tus asignaturas y la distribución semanal antes de enviar tu solicitud definitiva.
                                         </p>
-                                    ))}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        disabled={submitting}
+                                        onClick={() => setConfirmModalOpen(false)}
+                                        className="apple-btn-glass w-9 h-9 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+                                        aria-label="Cerrar"
+                                    >
+                                        <X size={18} />
+                                    </button>
                                 </div>
-                            )}
 
-                            {/* Error real devuelto por el backend (409 / 400) */}
-                            {submitError && (
-                                <div className="apple-card border border-rose-400/50 bg-rose-500/15 p-4 rounded-2xl flex items-start gap-2.5 text-xs theme-text-primary">
-                                    <AlertCircle size={17} className="text-rose-300 shrink-0 mt-0.5" />
-                                    <span>{submitError}</span>
-                                </div>
-                            )}
+                                {/* Banda de Métricas del Lote */}
+                                <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                                    <div className="enroll-confirm-stat rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3">
+                                        <p className="text-[10px] uppercase tracking-wider theme-text-secondary">
+                                            Materias
+                                        </p>
+                                        <p className="text-base sm:text-lg font-semibold theme-text-primary mt-0.5">
+                                            {selectedEntries.length}
+                                        </p>
+                                    </div>
 
-                            {/* Resumen de Materias */}
-                            <div className="space-y-2.5">
-                                <h4 className="text-[11px] uppercase tracking-widest theme-text-secondary">
-                                    Secciones Seleccionadas ({selectedEntries.length})
-                                </h4>
-                                <div className="space-y-2">
-                                    {selectedEntries.map(({ subject, section }) => (
-                                        <div
-                                            key={section.id}
-                                            className="apple-card px-4 py-3 rounded-xl flex items-center justify-between gap-3"
-                                        >
-                                            <div className="flex items-center gap-2.5 min-w-0">
-                                                <span
-                                                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                                                    style={{
-                                                        backgroundColor: section.colorHex || '#3B82F6',
-                                                    }}
-                                                />
-                                                <span className="glass-pill text-[10px] px-2 py-0.5 rounded-md theme-text-accent font-semibold shrink-0">
-                                                    {subject.code}
-                                                </span>
-                                                <span className="text-xs font-semibold theme-text-primary truncate">
-                                                    {subject.name}
-                                                </span>
-                                            </div>
-                                            <span className="text-[11px] theme-text-secondary shrink-0">
-                                                Sec. {section.code} · {subject.credits} UC
+                                    <div className="enroll-confirm-stat rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3">
+                                        <p className="text-[10px] uppercase tracking-wider theme-text-secondary">
+                                            Carga UC
+                                        </p>
+                                        <p className="text-base sm:text-lg font-semibold theme-text-primary mt-0.5">
+                                            {selectedCredits}
+                                            <span className="text-xs font-normal theme-text-secondary">
+                                                {' '}
+                                                / {maxCredits}
                                             </span>
-                                        </div>
-                                    ))}
+                                        </p>
+                                    </div>
+
+                                    <div className="enroll-confirm-stat rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3">
+                                        <p className="text-[10px] uppercase tracking-wider theme-text-secondary">
+                                            Sesiones
+                                        </p>
+                                        <p className="text-base sm:text-lg font-semibold theme-text-accent mt-0.5">
+                                            {previewBlocks.length}
+                                            <span className="text-[11px] font-normal theme-text-secondary hidden sm:inline">
+                                                {' '}
+                                                / sem
+                                            </span>
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
 
-                            {/* Vista previa del Horario Semanal */}
-                            <div className="space-y-2.5">
-                                <h4 className="text-[11px] uppercase tracking-widest theme-text-secondary">
-                                    Vista Previa del Horario
-                                </h4>
-                                <div className="apple-card p-4 rounded-2xl space-y-2">
-                                    {previewBlocks.map((b, idx) => (
-                                        <div
-                                            key={`${b.subjectCode}-${idx}`}
-                                            className="flex items-center justify-between gap-3 text-xs py-1 border-b border-current/5 last:border-0"
-                                        >
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <span
-                                                    className="w-2 h-2 rounded-full shrink-0"
-                                                    style={{ backgroundColor: b.colorHex }}
-                                                />
-                                                <span className="font-semibold theme-text-primary w-20 shrink-0">
-                                                    {b.dayLabel}
-                                                </span>
-                                                <span className="theme-text-secondary shrink-0">
-                                                    {b.startTime}–{b.endTime}
-                                                </span>
-                                                <span className="theme-text-accent font-semibold truncate">
-                                                    {b.subjectCode} ({b.sectionCode})
-                                                </span>
-                                            </div>
-                                            <span className="glass-pill text-[10px] px-2 py-0.5 rounded-md theme-text-secondary shrink-0">
-                                                {b.classroom}
+                            {/* Cuerpo Scrolleable */}
+                            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-5 py-5 sm:px-8 sm:py-6 space-y-5">
+                                {/* Aviso de intento único */}
+                                <div className="enroll-confirm-notice rounded-2xl px-4 py-3.5 flex items-start gap-3">
+                                    <AlertTriangle size={17} className="theme-text-accent shrink-0 mt-0.5" />
+                                    <p className="text-xs theme-text-primary font-normal leading-relaxed">
+                                        <strong className="font-semibold">Proceso único por semestre:</strong> una vez confirmada tu inscripción, no podrás agregar nuevas materias en este período.
+                                    </p>
+                                </div>
+
+                                {/* Alertas de choque local */}
+                                {localConflicts.length > 0 && (
+                                    <div className="rounded-2xl border border-rose-400/45 bg-rose-500/12 p-4 space-y-1.5">
+                                        <p className="text-xs font-semibold text-rose-300 uppercase tracking-wider flex items-center gap-2">
+                                            <AlertCircle size={15} className="shrink-0" />
+                                            <span>Choques de horario detectados ({localConflicts.length})</span>
+                                        </p>
+                                        {localConflicts.map((c, idx) => (
+                                            <p key={idx} className="text-xs theme-text-primary font-normal leading-relaxed pl-6">
+                                                • {c}
+                                            </p>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {/* Error real devuelto por el backend (409 / 400) */}
+                                {submitError && (
+                                    <div className="rounded-2xl border border-rose-400/50 bg-rose-500/15 p-4 flex items-start gap-2.5 text-xs theme-text-primary">
+                                        <AlertCircle size={17} className="text-rose-300 shrink-0 mt-0.5" />
+                                        <span className="leading-relaxed">{submitError}</span>
+                                    </div>
+                                )}
+
+                                {/* Contenido Principal: 2 columnas en escritorio / apilado limpio en móvil */}
+                                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                                    {/* Columna 1: Secciones Seleccionadas */}
+                                    <div className="lg:col-span-6 space-y-3">
+                                        <div className="flex items-center justify-between px-1">
+                                            <h4 className="text-[11px] uppercase tracking-[0.18em] theme-text-secondary font-semibold flex items-center gap-2">
+                                                <BookOpen size={14} className="theme-text-accent" />
+                                                <span>Asignaturas ({selectedEntries.length})</span>
+                                            </h4>
+                                            <span className="text-[11px] theme-text-accent font-semibold">
+                                                {selectedCredits} UC
                                             </span>
                                         </div>
-                                    ))}
+
+                                        <div className="space-y-2.5">
+                                            {selectedEntries.map(({ subject, section }) => {
+                                                const teacherObj = section.teacher || section.user;
+                                                const teacherName = teacherObj
+                                                    ? `${teacherObj.firstName || ''} ${teacherObj.lastName || ''}`.trim()
+                                                    : 'Docente por asignar';
+
+                                                return (
+                                                    <div
+                                                        key={section.id}
+                                                        className="enroll-confirm-card rounded-2xl p-4 relative overflow-hidden"
+                                                    >
+                                                        <span
+                                                            className="absolute left-0 top-3 bottom-3 w-1 rounded-r-full"
+                                                            style={{
+                                                                backgroundColor: section.colorHex || '#3B82F6',
+                                                            }}
+                                                        />
+
+                                                        <div className="pl-2.5 space-y-1.5">
+                                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="glass-pill text-[11px] px-2.5 py-0.5 rounded-md theme-text-accent font-semibold uppercase tracking-wider">
+                                                                        {subject.code}
+                                                                    </span>
+                                                                    <span className="text-[11px] theme-text-secondary uppercase tracking-wider">
+                                                                        Sec. {section.code}
+                                                                    </span>
+                                                                </div>
+                                                                <span className="glass-pill text-[11px] px-2.5 py-0.5 rounded-full theme-text-primary font-semibold">
+                                                                    {subject.credits} UC
+                                                                </span>
+                                                            </div>
+
+                                                            <p className="text-sm font-semibold theme-text-primary leading-snug">
+                                                                {subject.name}
+                                                            </p>
+
+                                                            <p className="text-xs theme-text-secondary font-normal flex items-center gap-1.5">
+                                                                <UserIcon size={12} className="theme-text-accent shrink-0" />
+                                                                <span className="truncate">{teacherName}</span>
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Columna 2: Vista Previa del Horario Agrupada por Día */}
+                                    <div className="lg:col-span-6 space-y-3">
+                                        <div className="flex items-center justify-between px-1">
+                                            <h4 className="text-[11px] uppercase tracking-[0.18em] theme-text-secondary font-semibold flex items-center gap-2">
+                                                <Clock size={14} className="theme-text-accent" />
+                                                <span>Horario Semanal</span>
+                                            </h4>
+                                            <span className="text-[11px] theme-text-secondary">
+                                                {previewBlocksByDay.length}{' '}
+                                                {previewBlocksByDay.length === 1 ? 'día' : 'días'}
+                                            </span>
+                                        </div>
+
+                                        <div className="space-y-3">
+                                            {previewBlocksByDay.map((dayGroup) => (
+                                                <div
+                                                    key={dayGroup.dayLabel}
+                                                    className="enroll-confirm-card rounded-2xl p-4 space-y-2.5"
+                                                >
+                                                    <div className="flex items-center justify-between pb-2 border-b border-current/10">
+                                                        <span className="text-xs font-semibold uppercase tracking-[0.16em] theme-text-accent">
+                                                            {dayGroup.dayLabel}
+                                                        </span>
+                                                        <span className="text-[10px] uppercase tracking-wider theme-text-secondary">
+                                                            {dayGroup.blocks.length}{' '}
+                                                            {dayGroup.blocks.length === 1 ? 'bloque' : 'bloques'}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="space-y-2">
+                                                        {dayGroup.blocks.map((b, idx) => (
+                                                            <div
+                                                                key={`${b.subjectCode}-${idx}`}
+                                                                className="enroll-confirm-slot rounded-xl px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                                            >
+                                                                <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                                                                    <span
+                                                                        className="w-2.5 h-2.5 rounded-full shrink-0 mt-1 sm:mt-0"
+                                                                        style={{ backgroundColor: b.colorHex }}
+                                                                    />
+                                                                    <div className="min-w-0">
+                                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                                            <span className="text-xs font-semibold theme-text-primary">
+                                                                                {b.startTime}–{b.endTime}
+                                                                            </span>
+                                                                            <span className="text-xs font-semibold theme-text-accent">
+                                                                                {b.subjectCode} (Sec. {b.sectionCode})
+                                                                            </span>
+                                                                        </div>
+                                                                        <p className="text-[11px] theme-text-secondary font-normal truncate mt-0.5">
+                                                                            {b.subjectName}
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+
+                                                                <span className="glass-pill text-[11px] px-2.5 py-1 rounded-lg theme-text-secondary flex items-center gap-1 w-fit shrink-0">
+                                                                    <MapPin size={11} className="theme-text-accent shrink-0" />
+                                                                    <span>{b.classroom}</span>
+                                                                </span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
-                            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                            {/* Pie Fijo con Acciones Siempre Accesibles */}
+                            <div className="enroll-confirm-footer px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-5 border-t border-current/10 shrink-0 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
                                 <button
                                     type="button"
                                     disabled={submitting}
                                     onClick={() => setConfirmModalOpen(false)}
-                                    className="apple-btn-glass flex-1 py-3.5 rounded-2xl text-xs uppercase tracking-wider cursor-pointer"
+                                    className="apple-btn-glass w-full sm:w-auto sm:min-w-[180px] py-3.5 px-6 rounded-2xl text-xs uppercase tracking-wider cursor-pointer"
                                 >
                                     Volver y ajustar
                                 </button>
+
                                 <button
                                     type="button"
                                     disabled={submitting || localConflicts.length > 0}
                                     onClick={handleConfirmEnrollment}
-                                    className="apple-btn-primary flex-1 py-3.5 rounded-2xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                                    className="apple-btn-primary w-full sm:flex-1 sm:max-w-sm py-3.5 px-6 rounded-2xl text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                                 >
                                     {submitting ? (
                                         <Loader2 size={16} className="animate-spin" />
@@ -1040,9 +1173,9 @@ const Enrollment = () => {
                                 </button>
                             </div>
                         </div>
-                    </div>
-                </div>
-            )}
+                    </div>,
+                    document.body
+                )}
 
             {/* MODAL: CONFIRMACIÓN DE RETIRO DE MATERIA */}
             {withdrawTarget && (
@@ -1126,6 +1259,51 @@ const Enrollment = () => {
                 .nautilus-input:focus {
                     background: var(--glass-panel-bg);
                     border-color: var(--glass-border-hover);
+                }
+
+                .enroll-confirm-header,
+                .enroll-confirm-footer {
+                    background: rgba(17, 34, 80, 0.55);
+                }
+                [data-theme="light"] .enroll-confirm-header,
+                [data-theme="light"] .enroll-confirm-footer {
+                    background: rgba(231, 226, 206, 0.45);
+                }
+
+                .enroll-confirm-stat {
+                    background: rgba(59, 80, 125, 0.28);
+                    border: 1px solid rgba(231, 226, 206, 0.16);
+                }
+                [data-theme="light"] .enroll-confirm-stat {
+                    background: rgba(245, 244, 240, 0.85);
+                    border: 1px solid rgba(17, 34, 80, 0.12);
+                }
+
+                .enroll-confirm-notice {
+                    background: rgba(59, 80, 125, 0.3);
+                    border: 1px solid rgba(231, 226, 206, 0.28);
+                }
+                [data-theme="light"] .enroll-confirm-notice {
+                    background: rgba(231, 226, 206, 0.6);
+                    border: 1px solid rgba(17, 34, 80, 0.2);
+                }
+
+                .enroll-confirm-card {
+                    background: rgba(59, 80, 125, 0.2);
+                    border: 1px solid rgba(190, 183, 167, 0.2);
+                }
+                [data-theme="light"] .enroll-confirm-card {
+                    background: rgba(231, 226, 206, 0.35);
+                    border: 1px solid rgba(17, 34, 80, 0.14);
+                }
+
+                .enroll-confirm-slot {
+                    background: rgba(17, 34, 80, 0.4);
+                    border: 1px solid rgba(190, 183, 167, 0.14);
+                }
+                [data-theme="light"] .enroll-confirm-slot {
+                    background: rgba(245, 244, 240, 0.82);
+                    border: 1px solid rgba(17, 34, 80, 0.1);
                 }
             `}</style>
         </div>
