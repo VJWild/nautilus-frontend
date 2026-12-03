@@ -153,9 +153,9 @@ const AdminPanel = () => {
         <div className="max-w-7xl mx-auto space-y-6 pb-12 w-full">
             {/* Cabecera del Módulo */}
             <div className="glass-panel rounded-[2.25rem] p-6 md:p-8 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-                <div>
+                <div className="min-w-0 flex-1">
                     <h2 className="text-2xl md:text-3xl font-semibold theme-text-primary flex items-center gap-3 tracking-tight">
-                        <ShieldCheck className="text-emerald-400 shrink-0" size={28} />
+                        <ShieldCheck className="theme-text-accent shrink-0" size={28} />
                         <span>Panel Administrador</span>
                     </h2>
                     <p className="theme-text-secondary font-normal text-xs sm:text-sm mt-1">
@@ -163,18 +163,24 @@ const AdminPanel = () => {
                     </p>
                 </div>
 
-                <div className="glass-pill px-4 py-2.5 rounded-2xl flex items-center gap-3 self-stretch lg:self-auto justify-between lg:justify-start">
-                    <div className="flex items-center gap-2">
-                        <span
-                            className={`w-2.5 h-2.5 rounded-full ${
-                                activeTerm ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-                            }`}
-                        />
-                        <span className="text-[11px] uppercase tracking-widest theme-text-secondary">
+                {/* Píldora Semestre Activo con indicador titilante tipo "En Vivo" */}
+                <div className="glass-pill px-4 py-2.5 rounded-2xl flex items-center justify-between lg:justify-start gap-3 w-full lg:w-auto lg:shrink-0 max-w-full">
+                    <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center">
+                            {activeTerm && (
+                                <span className="adm-live-ping absolute inline-flex h-full w-full rounded-full animate-ping" />
+                            )}
+                            <span
+                                className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                                    activeTerm ? 'adm-live-dot' : 'adm-live-inactive'
+                                }`}
+                            />
+                        </span>
+                        <span className="text-[11px] uppercase tracking-wider theme-text-secondary whitespace-nowrap">
                             Semestre Activo:
                         </span>
                     </div>
-                    <span className="text-xs font-semibold theme-text-primary uppercase tracking-wider">
+                    <span className="text-xs font-semibold theme-text-primary uppercase tracking-wider whitespace-nowrap truncate">
                         {activeTerm ? activeTerm.name : 'Sin activar'}
                     </span>
                 </div>
@@ -299,6 +305,31 @@ const AdminPanel = () => {
                     showFeedback={showFeedback}
                 />
             )}
+
+            <style>{`
+                .adm-live-ping {
+                    background-color: rgba(231, 226, 206, 0.78);
+                }
+                .adm-live-dot {
+                    background-color: #E7E2CE;
+                    box-shadow: 0 0 10px rgba(231, 226, 206, 0.75);
+                }
+                .adm-live-inactive {
+                    background-color: #BEB7A7;
+                    opacity: 0.5;
+                }
+                [data-theme="light"] .adm-live-ping {
+                    background-color: rgba(17, 34, 80, 0.45);
+                }
+                [data-theme="light"] .adm-live-dot {
+                    background-color: #112250;
+                    box-shadow: 0 0 8px rgba(17, 34, 80, 0.35);
+                }
+                [data-theme="light"] .adm-live-inactive {
+                    background-color: #3B507D;
+                    opacity: 0.4;
+                }
+            `}</style>
         </div>
     );
 };
