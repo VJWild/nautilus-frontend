@@ -310,10 +310,21 @@ export const PensumProvider = ({ children }) => {
                     (s) => s.mentionId === null || s.mentionId === user.mentionId
                 );
 
+                // Contar materias obligatorias/mención + 1 solo cupo por cada semestre que oferte electivas
+                const nonElectivesCount = userSubjects.filter(
+                    (s) => String(s.type || '').toUpperCase() !== 'ELECTIVE'
+                ).length;
+
+                const electiveSemesters = new Set(
+                    userSubjects
+                        .filter((s) => String(s.type || '').toUpperCase() === 'ELECTIVE')
+                        .map((s) => s.semester)
+                );
+
                 setAllSubjects(userSubjects);
                 setTotalesCarrera({
                     uc: data.career?.totalCredits || 0,
-                    materias: userSubjects.length,
+                    materias: nonElectivesCount + electiveSemesters.size,
                 });
             } catch (error) {
                 console.error('Error cargando el catálogo de la carrera:', error);
@@ -344,11 +355,11 @@ export const PensumProvider = ({ children }) => {
 
     // Índice de Rendimiento Académico (IRA) ponderado por UC (idéntico a UPE-011)
     const indiceAcademico = useMemo(() => {
-        const gradedRecords = (user?.academicRecords || []).filter(
+        const passedRecords = (user?.academicRecords || []).filter(
             (r) =>
                 r.finalGrade !== null &&
                 r.finalGrade !== undefined &&
-                ['PASSED', 'FAILED'].includes(String(r.status || '').toUpperCase())
+                String(r.status || '').toUpperCase() === 'PASSED'
         );
         if (gradedRecords.length === 0) return null;
 
