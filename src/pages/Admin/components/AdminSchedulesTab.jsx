@@ -16,6 +16,8 @@ import {
     Layers,
     QrCode,
     Loader2,
+    ChevronLeft,
+    ChevronRight,
 } from 'lucide-react';
 import nautilusApi, { extractApiError } from '../../../api/nautilusApi';
 import { normalizeScheduleBlocks } from '../../../context/PensumContext';
@@ -209,6 +211,20 @@ const AdminSchedulesTab = ({ activeTerm, showFeedback }) => {
         );
     }, [filteredSections]);
 
+    // Agrupar hojas por semestre para el selector desplegable ordenado
+    const groupsBySemester = useMemo(() => {
+        const map = new Map();
+        groupedBySemesterSection.forEach((group) => {
+            if (!map.has(group.semester)) {
+                map.set(group.semester, []);
+            }
+            map.get(group.semester).push(group);
+        });
+        return Array.from(map.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([semester, groups]) => ({ semester, groups }));
+    }, [groupedBySemesterSection]);
+
     // Mantener un grupo válido seleccionado en vista Grilla
     useEffect(() => {
         if (groupedBySemesterSection.length === 0) {
@@ -228,6 +244,24 @@ const AdminSchedulesTab = ({ activeTerm, showFeedback }) => {
             null
         );
     }, [groupedBySemesterSection, selectedGroupKey]);
+
+    const currentGroupIndex = useMemo(() => {
+        if (!currentGridGroup) return -1;
+        return groupedBySemesterSection.findIndex((g) => g.key === currentGridGroup.key);
+    }, [groupedBySemesterSection, currentGridGroup]);
+
+    const sameSemesterGroups = useMemo(() => {
+        if (!currentGridGroup) return [];
+        return groupedBySemesterSection.filter((g) => g.semester === currentGridGroup.semester);
+    }, [groupedBySemesterSection, currentGridGroup]);
+
+    const handleStepGroup = (delta) => {
+        if (groupedBySemesterSection.length <= 1 || currentGroupIndex < 0) return;
+        const nextIndex =
+            (currentGroupIndex + delta + groupedBySemesterSection.length) %
+            groupedBySemesterSection.length;
+        setSelectedGroupKey(groupedBySemesterSection[nextIndex].key);
+    };
 
     // Bloques planos del grupo activo en vista Grilla
     const currentGridBlocks = useMemo(() => {
@@ -525,7 +559,7 @@ const AdminSchedulesTab = ({ activeTerm, showFeedback }) => {
                     </span>
                 </span>
                 {scheduleData?.academicTerm?.name && (
-                    <span className="text-emerald-400 font-semibold uppercase tracking-wider">
+                    <span className="sched-term-badge border px-3 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap">
                         Período {scheduleData.academicTerm.name}
                     </span>
                 )}
@@ -594,7 +628,7 @@ const AdminSchedulesTab = ({ activeTerm, showFeedback }) => {
                             <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
                                 Cupos Ocupados
                             </p>
-                            <p className="text-xl font-semibold text-emerald-400 mt-1">
+                            <p className="text-xl font-semibold theme-text-accent mt-1">
                                 {stats.enrolled}
                             </p>
                         </div>
@@ -603,33 +637,111 @@ const AdminSchedulesTab = ({ activeTerm, showFeedback }) => {
                     {/* VISTA 1: GRILLA POR SEMESTRE / SECCIÓN */}
                     {viewMode === 'grid' && currentGridGroup && (
                         <div className="glass-panel rounded-[2.25rem] p-5 md:p-6 space-y-5">
-                            {/* Selector de Hoja (Semestre + Sección) */}
-                            <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-current/10">
-                                {groupedBySemesterSection.map((group) => {
-                                    const active = group.key === currentGridGroup.key;
-                                    return (
+                            {/* Navegador Compacto de Hojas (Sin amontonamiento) */}
+                            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-current/10">
+                                {/* Selector directo agrupado por semestre + flechas */}
+                                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full lg:w-auto">
+                                    <div className="flex items-center gap-1.5 shrink-0">
                                         <button
-                                            key={group.key}
                                             type="button"
-                                            onClick={() => setSelectedGroupKey(group.key)}
-                                            className={`px-3.5 py-2 rounded-xl text-[11px] uppercase tracking-wider flex items-center gap-2 cursor-pointer transition-all ${
-                                                active
-                                                    ? 'apple-btn-primary'
-                                                    : 'glass-pill theme-text-secondary hover:theme-text-primary'
-                                            }`}
+                                            disabled={groupedBySemesterSection.length <= 1}
+                                            onClick={() => handleStepGroup(-1)}
+                                            className="apple-btn-glass w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                                            title="Horario anterior"
+                                            aria-label="Horario anterior"
                                         >
-                                            <Layers size={12} />
-                                            <span>{group.label}</span>
-                                            <span
-                                                className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                                                    active ? 'bg-black/20' : 'bg-current/10'
-                                                }`}
-                                            >
-                                                {group.sections.length}
-                                            </span>
+                                            <ChevronLeft size={16} />
                                         </button>
-                                    );
-                                })}
+                                        <button
+                                            type="button"
+                                            disabled={groupedBySemesterSection.length <= 1}
+                                            onClick={() => handleStepGroup(1)}
+                                            className="apple-btn-glass w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                                            title="Siguiente horario"
+                                            aria-label="Siguiente horario"
+                                        >
+                                            <ChevronRight size={16} />
+                                        </button>
+                                    </div>
+
+                                    <div className="relative flex-1 sm:min-w-[260px]">
+                                        <Layers
+                                            size={14}
+                                            className="absolute left-3.5 top-1/2 -translate-y-1/2 theme-text-accent pointer-events-none"
+                                        />
+                                        <select
+                                            aria-label="Seleccionar hoja de horario"
+                                            className="nautilus-input w-full pl-9 pr-4 py-2.5 rounded-xl text-xs font-semibold outline-none cursor-pointer"
+                                            value={currentGridGroup.key}
+                                            onChange={(e) => setSelectedGroupKey(e.target.value)}
+                                        >
+                                            {groupsBySemester.map(({ semester, groups }) => (
+                                                <optgroup
+                                                    key={semester}
+                                                    label={`Semestre ${ROMANOS[semester - 1] || semester}`}
+                                                    className="bg-[#112250] text-[#F5F4F0]"
+                                                >
+                                                    {groups.map((group) => (
+                                                        <option
+                                                            key={group.key}
+                                                            value={group.key}
+                                                            className="bg-[#112250] text-[#F5F4F0]"
+                                                        >
+                                                            {group.label} ({group.sections.length}{' '}
+                                                            {group.sections.length === 1
+                                                                ? 'materia'
+                                                                : 'materias'}
+                                                            )
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <span className="glass-pill px-3 py-2 rounded-xl text-[11px] theme-text-secondary whitespace-nowrap shrink-0">
+                                        Hoja{' '}
+                                        <strong className="theme-text-primary">
+                                            {currentGroupIndex + 1}
+                                        </strong>{' '}
+                                        / {groupedBySemesterSection.length}
+                                    </span>
+                                </div>
+
+                                {/* Cambio rápido entre secciones del mismo semestre */}
+                                <div className="flex flex-wrap items-center gap-2 justify-between lg:justify-end">
+                                    {sameSemesterGroups.length > 1 && (
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="text-[10px] uppercase tracking-widest theme-text-secondary mr-1">
+                                                Sem. {ROMANOS[currentGridGroup.semester - 1] || currentGridGroup.semester}:
+                                            </span>
+                                            {sameSemesterGroups.map((group) => {
+                                                const active = group.key === currentGridGroup.key;
+                                                return (
+                                                    <button
+                                                        key={group.key}
+                                                        type="button"
+                                                        onClick={() => setSelectedGroupKey(group.key)}
+                                                        className={`px-3 py-1.5 rounded-xl text-[11px] uppercase tracking-wider font-semibold cursor-pointer transition-all ${
+                                                            active
+                                                                ? 'apple-btn-primary'
+                                                                : 'glass-pill theme-text-secondary hover:theme-text-primary'
+                                                        }`}
+                                                    >
+                                                        Sec. {group.sectionCode}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    <span className="sched-term-badge border px-3 py-1.5 rounded-xl text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap">
+                                        {currentGridGroup.sections.length}{' '}
+                                        {currentGridGroup.sections.length === 1
+                                            ? 'asignatura'
+                                            : 'asignaturas'}
+                                    </span>
+                                </div>
                             </div>
 
                             {/* Grilla Semanal del Grupo Seleccionado */}
@@ -847,6 +959,19 @@ const AdminSchedulesTab = ({ activeTerm, showFeedback }) => {
                     )}
                 </>
             )}
+
+            <style>{`
+                .sched-term-badge {
+                    background: rgba(231, 226, 206, 0.14);
+                    border-color: rgba(231, 226, 206, 0.35);
+                    color: #E7E2CE;
+                }
+                [data-theme="light"] .sched-term-badge {
+                    background: rgba(17, 34, 80, 0.09);
+                    border-color: rgba(17, 34, 80, 0.25);
+                    color: #112250;
+                }
+            `}</style>
         </div>
     );
 };
