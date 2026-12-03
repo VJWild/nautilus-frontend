@@ -1,5 +1,16 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Search, Plus, Edit3, Trash2, Clock, MapPin, Loader2, X } from 'lucide-react';
+import {
+    Search,
+    Plus,
+    Edit3,
+    Trash2,
+    Clock,
+    MapPin,
+    Loader2,
+    X,
+    ChevronLeft,
+    ChevronRight,
+} from 'lucide-react';
 import nautilusApi from '../../../api/nautilusApi';
 import { normalizeScheduleBlocks } from '../../../context/PensumContext';
 
@@ -38,6 +49,8 @@ const EMPTY_BLOCK = {
     classroom: '',
 };
 
+const ITEMS_PER_PAGE = 20;
+
 const extractApiError = (err, fallback) => {
     const data = err?.response?.data;
     if (!data) return fallback;
@@ -58,6 +71,7 @@ const SectionsTab = ({
                      }) => {
     const [sections, setSections] = useState([]);
     const [loadingSections, setLoadingSections] = useState(false);
+    const [page, setPage] = useState(1);
 
     const [filters, setFilters] = useState(() => ({
         academicTermId: presetTermId || (activeTerm?.id ? String(activeTerm.id) : ''),
@@ -107,6 +121,11 @@ const SectionsTab = ({
             }
         }
     }, [presetTermId, terms, filters.academicTermId, onClearPresetTerm]);
+
+    // Reiniciar a página 1 cuando cambian los filtros
+    useEffect(() => {
+        setPage(1);
+    }, [filters.academicTermId, filters.careerCode, filters.subjectId, filters.search]);
 
     const fetchSections = useCallback(async () => {
         setLoadingSections(true);
@@ -382,6 +401,14 @@ const SectionsTab = ({
         });
     }, [sections, filters.search]);
 
+    const totalPages = Math.max(1, Math.ceil(filteredSections.length / ITEMS_PER_PAGE));
+    const safePage = Math.min(page, totalPages);
+
+    const paginatedSections = useMemo(() => {
+        const start = (safePage - 1) * ITEMS_PER_PAGE;
+        return filteredSections.slice(start, start + ITEMS_PER_PAGE);
+    }, [filteredSections, safePage]);
+
     return (
         <div className="space-y-5">
             {/* Barra de Filtros */}
@@ -492,8 +519,8 @@ const SectionsTab = ({
                 </div>
             </div>
 
-            {/* Tabla de Secciones */}
-            <div className="glass-panel rounded-[2.25rem] overflow-hidden">
+            {/* Tabla de Secciones (sin backdrop-filter anidado por celda) */}
+            <div className="sec-table-shell rounded-[2.25rem] overflow-hidden">
                 <div className="overflow-x-auto custom-scrollbar w-full">
                     {loadingSections ? (
                         <div className="p-12 flex flex-col items-center justify-center gap-3">
@@ -505,7 +532,7 @@ const SectionsTab = ({
                     ) : (
                         <table className="w-full text-left border-collapse text-sm min-w-[940px]">
                             <thead>
-                            <tr className="glass-pill border-b border-current/10">
+                            <tr className="sec-table-head border-b border-current/10">
                                 <th className="px-6 py-4 text-[10px] theme-text-secondary uppercase tracking-widest">
                                     Asignatura
                                 </th>
@@ -524,7 +551,7 @@ const SectionsTab = ({
                             </tr>
                             </thead>
                             <tbody className="divide-y divide-current/10">
-                            {filteredSections.map((sec) => {
+                            {paginatedSections.map((sec) => {
                                 const blocks = normalizeScheduleBlocks(sec.scheduleBlocks);
                                 const enrolled = sec._count?.enrollments ?? 0;
                                 const teacherName = sec.user
@@ -532,22 +559,22 @@ const SectionsTab = ({
                                     : null;
 
                                 return (
-                                    <tr key={sec.id} className="hover:bg-current/5 transition-colors">
+                                    <tr key={sec.id} className="hover:bg-current/5 transition-colors duration-150">
                                         <td className="px-6 py-4">
                                             <div className="flex items-start gap-3">
-                                                    <span
-                                                        className="w-3 h-10 rounded-full shrink-0 mt-0.5"
-                                                        style={{ backgroundColor: sec.colorHex || '#3B82F6' }}
-                                                    />
+                                                <span
+                                                    className="w-3 h-10 rounded-full shrink-0 mt-0.5"
+                                                    style={{ backgroundColor: sec.colorHex || '#3B82F6' }}
+                                                />
                                                 <div>
                                                     <div className="flex items-center gap-2">
-                                                            <span className="glass-pill text-[10px] font-semibold theme-text-accent px-2 py-0.5 rounded-md uppercase">
-                                                                {sec.subject?.code}
-                                                            </span>
+                                                        <span className="sec-chip text-[10px] font-semibold theme-text-accent px-2 py-0.5 rounded-md uppercase">
+                                                            {sec.subject?.code}
+                                                        </span>
                                                         {sec.subject?.career?.code && (
                                                             <span className="text-[10px] theme-text-secondary uppercase">
-                                                                    {sec.subject.career.code}
-                                                                </span>
+                                                                {sec.subject.career.code}
+                                                            </span>
                                                         )}
                                                     </div>
                                                     <p className="font-semibold theme-text-primary text-xs mt-1">
@@ -560,9 +587,9 @@ const SectionsTab = ({
                                             </div>
                                         </td>
                                         <td className="px-6 py-4 text-center whitespace-nowrap">
-                                                <span className="glass-pill text-xs font-semibold theme-text-primary px-3 py-1 rounded-lg uppercase">
-                                                    Sec. {sec.code}
-                                                </span>
+                                            <span className="sec-chip text-xs font-semibold theme-text-primary px-3 py-1 rounded-lg uppercase inline-block">
+                                                Sec. {sec.code}
+                                            </span>
                                             <p className="text-[11px] theme-text-secondary mt-1.5">
                                                 {enrolled} / {sec.capacity} cupos
                                             </p>
@@ -578,7 +605,7 @@ const SectionsTab = ({
                                                     </p>
                                                 </div>
                                             ) : (
-                                                <span className="sec-badge-unassigned border text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-lg">
+                                                <span className="sec-badge-unassigned border text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-lg inline-block">
                                                     Por asignar
                                                 </span>
                                             )}
@@ -592,21 +619,21 @@ const SectionsTab = ({
                                                     >
                                                         <Clock size={12} className="theme-text-accent shrink-0" />
                                                         <span className="theme-text-primary font-medium">
-                                                                {b.dayLabel}
-                                                            </span>
+                                                            {b.dayLabel}
+                                                        </span>
                                                         <span>
-                                                                {b.startTime}–{b.endTime}
-                                                            </span>
-                                                        <span className="glass-pill px-2 py-0.5 rounded-md text-[10px] flex items-center gap-1">
-                                                                <MapPin size={10} />
+                                                            {b.startTime}–{b.endTime}
+                                                        </span>
+                                                        <span className="sec-chip px-2 py-0.5 rounded-md text-[10px] flex items-center gap-1">
+                                                            <MapPin size={10} />
                                                             {b.classroom}
-                                                            </span>
+                                                        </span>
                                                     </div>
                                                 ))}
                                                 {blocks.length === 0 && (
                                                     <span className="text-xs theme-text-secondary">
-                                                            Sin horarios
-                                                        </span>
+                                                        Sin horarios
+                                                    </span>
                                                 )}
                                             </div>
                                         </td>
@@ -614,14 +641,14 @@ const SectionsTab = ({
                                             <div className="flex justify-end gap-2">
                                                 <button
                                                     onClick={() => openEditModal(sec)}
-                                                    className="apple-btn-glass p-2 rounded-xl theme-text-primary cursor-pointer"
+                                                    className="sec-row-btn p-2 rounded-xl theme-text-primary cursor-pointer"
                                                     title="Editar sección o asignar docente"
                                                 >
                                                     <Edit3 size={16} />
                                                 </button>
                                                 <button
                                                     onClick={() => handleDeleteSection(sec)}
-                                                    className="apple-btn-glass p-2 rounded-xl sec-action-remove cursor-pointer"
+                                                    className="sec-row-btn p-2 rounded-xl sec-action-remove cursor-pointer"
                                                     title="Eliminar sección"
                                                 >
                                                     <Trash2 size={16} />
@@ -631,7 +658,7 @@ const SectionsTab = ({
                                     </tr>
                                 );
                             })}
-                            {filteredSections.length === 0 && (
+                            {paginatedSections.length === 0 && (
                                 <tr>
                                     <td
                                         colSpan="5"
@@ -645,16 +672,53 @@ const SectionsTab = ({
                         </table>
                     )}
                 </div>
+
+                {/* Paginación liviana */}
+                {!loadingSections && totalPages > 1 && (
+                    <div className="px-6 py-4 border-t border-current/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+                        <span className="theme-text-secondary font-normal">
+                            Mostrando{' '}
+                            <strong className="theme-text-primary">
+                                {(safePage - 1) * ITEMS_PER_PAGE + 1}–
+                                {Math.min(safePage * ITEMS_PER_PAGE, filteredSections.length)}
+                            </strong>{' '}
+                            de <strong className="theme-text-primary">{filteredSections.length}</strong> secciones
+                        </span>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                disabled={safePage <= 1}
+                                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                className="sec-row-btn px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                                <ChevronLeft size={14} />
+                                <span>Anterior</span>
+                            </button>
+                            <span className="theme-text-secondary px-2">
+                                {safePage} / {totalPages}
+                            </span>
+                            <button
+                                type="button"
+                                disabled={safePage >= totalPages}
+                                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                                className="sec-row-btn px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                                <span>Siguiente</span>
+                                <ChevronRight size={14} />
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
 
             {/* Modal Crear / Editar Sección */}
             {sectionModalOpen && (
                 <div
-                    className="fixed inset-0 bg-[#112250]/70 backdrop-blur-md z-50 flex items-center justify-center p-4"
+                    className="fixed inset-0 nautilus-modal-overlay z-50 flex items-center justify-center p-4"
                     onClick={() => setSectionModalOpen(false)}
                 >
                     <div
-                        className="glass-panel rounded-[2.5rem] w-full max-w-3xl overflow-hidden flex flex-col max-h-[92vh]"
+                        className="nautilus-modal rounded-[2.5rem] w-full max-w-3xl overflow-hidden flex flex-col max-h-[92vh]"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="p-6 md:p-8 border-b border-current/10 flex justify-between items-center shrink-0">
@@ -968,7 +1032,7 @@ const SectionsTab = ({
                                                     type="button"
                                                     disabled={sectionForm.scheduleBlocks.length === 1}
                                                     onClick={() => handleRemoveBlock(idx)}
-                                                    className="apple-btn-glass p-2.5 rounded-xl sec-action-remove cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                                    className="sec-row-btn p-2.5 rounded-xl sec-action-remove cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                                                     title="Quitar bloque"
                                                 >
                                                     <Trash2 size={15} />
@@ -999,6 +1063,40 @@ const SectionsTab = ({
             )}
 
             <style>{`
+                /* Contenedor de tabla con una sola capa glass (sin transición pesada de shadow/filter) */
+                .sec-table-shell {
+                    background: var(--glass-panel-bg);
+                    backdrop-filter: blur(22px) saturate(160%);
+                    -webkit-backdrop-filter: blur(22px) saturate(160%);
+                    border: 1px solid var(--glass-border);
+                    box-shadow:
+                        0 20px 40px -12px var(--glass-shadow),
+                        inset 0 1px 1px 0 var(--glass-highlight);
+                    contain: layout style;
+                }
+
+                /* Elementos livianos dentro de filas (mismo aspecto sin backdrop-filter anidado) */
+                .sec-table-head {
+                    background: var(--glass-pill-bg);
+                }
+
+                .sec-chip {
+                    background: var(--glass-pill-bg);
+                    border: 1px solid var(--glass-border);
+                }
+
+                .sec-row-btn {
+                    background: var(--glass-pill-bg);
+                    color: var(--text-primary);
+                    border: 1px solid var(--glass-border);
+                    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+                }
+                .sec-row-btn:hover:not(:disabled) {
+                    background: var(--glass-card-hover);
+                    border-color: var(--glass-border-hover);
+                    transform: translateY(-1px);
+                }
+
                 .sec-badge-unassigned {
                     background: rgba(59, 80, 125, 0.28);
                     border-color: rgba(190, 183, 167, 0.34);
