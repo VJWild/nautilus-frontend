@@ -55,14 +55,10 @@ const Sidebar = ({ isSidebarOpen }) => {
 
     return (
         <aside
-            style={{
-                transition:
-                    'width 0.45s cubic-bezier(0.16, 1, 0.3, 1), translate 0.45s cubic-bezier(0.16, 1, 0.3, 1), transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, border-color 0.2s ease',
-            }}
-            className={`h-[100dvh] max-h-[100dvh] glass-panel border-r border-current/10 flex flex-col z-50 fixed inset-y-0 left-0 lg:sticky lg:top-0 select-none overflow-hidden ${
+            className={`h-[100dvh] max-h-[100dvh] glass-panel border-r border-current/10 transition-all duration-500 ease-in-out flex flex-col z-50 fixed inset-y-0 left-0 lg:sticky lg:top-0 select-none ${
                 isSidebarOpen
-                    ? 'w-[min(16rem,82vw)] lg:w-64 translate-x-0'
-                    : 'w-[min(16rem,82vw)] -translate-x-full lg:translate-x-0 lg:w-20'
+                    ? 'w-[min(16rem,82vw)] translate-x-0'
+                    : '-translate-x-full lg:translate-x-0 lg:w-20'
             }`}
         >
             {/* Encabezado con Logo Oficial */}
