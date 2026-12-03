@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-    Anchor,
     ChevronRight,
     GraduationCap,
     CheckCircle2,
@@ -23,14 +22,14 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 
 const FloatingInput = ({
-    label,
-    name,
-    type = 'text',
-    icon: Icon,
-    value,
-    onChange,
-    required = false,
-}) => (
+                           label,
+                           name,
+                           type = 'text',
+                           icon: Icon,
+                           value,
+                           onChange,
+                           required = false,
+                       }) => (
     <div className="relative mb-5">
         <div className="absolute left-4 top-1/2 -translate-y-1/2 theme-text-secondary transition-colors z-10 pointer-events-none">
             {Icon && <Icon size={18} />}
@@ -67,6 +66,8 @@ const Onboarding = () => {
     const location = useLocation();
     const { setSession } = useAuth();
     const { theme, toggleTheme } = useTheme();
+
+    const logoSrc = theme === 'light' ? '/logoazul.webp' : '/logoivory.webp';
 
     const credentials = location.state?.credentials;
     const voucherInfo = location.state?.voucherInfo;
@@ -249,9 +250,12 @@ const Onboarding = () => {
                             ID: {credentials.studentCode}
                         </p>
 
-                        <Anchor
-                            size={240}
-                            className="absolute -bottom-16 -right-16 theme-text-primary opacity-5 rotate-12 pointer-events-none"
+                        <img
+                            src={logoSrc}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            className="w-60 h-60 object-contain absolute -bottom-16 -right-16 opacity-10 rotate-12 pointer-events-none"
                         />
                     </div>
 
@@ -310,10 +314,10 @@ const Onboarding = () => {
                                             <p className="text-[11px] text-emerald-300 font-normal">
                                                 {subjectsCount > 0
                                                     ? `${subjectsCount} ${
-                                                          subjectsCount === 1
-                                                              ? 'materia histórica cargada'
-                                                              : 'materias históricas cargadas'
-                                                      }`
+                                                        subjectsCount === 1
+                                                            ? 'materia histórica cargada'
+                                                            : 'materias históricas cargadas'
+                                                    }`
                                                     : 'Estudiante de Nuevo Ingreso'}
                                             </p>
                                         </div>
