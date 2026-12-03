@@ -180,20 +180,20 @@ const AcademicTermsTab = ({
                             <div
                                 key={term.id}
                                 className={`glass-panel rounded-[2rem] p-6 space-y-5 border transition-all ${
-                                    term.isActive ? 'border-emerald-400/40' : 'border-current/10'
+                                    term.isActive ? 'term-card-active' : 'border-current/10'
                                 }`}
                             >
                                 <div className="flex items-start justify-between gap-3">
                                     <div>
-                                        <div className="flex items-center gap-2.5">
+                                        <div className="flex items-center gap-2.5 flex-wrap">
                                             <h3 className="text-xl font-semibold theme-text-primary tracking-tight">
                                                 Período {term.name}
                                             </h3>
                                             <span
-                                                className={`glass-pill text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-full ${
+                                                className={`text-[10px] font-semibold uppercase tracking-widest px-2.5 py-0.5 rounded-full border ${
                                                     term.isActive
-                                                        ? 'text-emerald-400 border border-emerald-400/30'
-                                                        : 'theme-text-secondary'
+                                                        ? 'term-badge-active'
+                                                        : 'term-badge-inactive'
                                                 }`}
                                             >
                                                 {term.isActive ? 'Activo' : 'Inactivo'}
@@ -204,7 +204,7 @@ const AcademicTermsTab = ({
                                         </p>
                                     </div>
 
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2 shrink-0">
                                         <button
                                             onClick={() => openEditModal(term)}
                                             className="apple-btn-glass p-2 rounded-xl theme-text-primary cursor-pointer"
@@ -246,10 +246,10 @@ const AcademicTermsTab = ({
                                             </p>
                                             {term.enrollmentStartDate && term.enrollmentEndDate && (
                                                 <span
-                                                    className={`text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                                    className={`text-[9px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
                                                         openNow
-                                                            ? 'bg-emerald-500/20 text-emerald-300'
-                                                            : 'bg-amber-500/15 text-amber-300'
+                                                            ? 'term-badge-active'
+                                                            : 'term-badge-muted'
                                                     }`}
                                                 >
                                                     {openNow ? 'Abierta' : 'Cerrada'}
@@ -405,6 +405,50 @@ const AcademicTermsTab = ({
                     </div>
                 </div>
             )}
+
+            <style>{`
+                .term-card-active {
+                    border-color: rgba(231, 226, 206, 0.45);
+                    box-shadow: 0 18px 36px -14px rgba(8, 16, 38, 0.55);
+                }
+                [data-theme="light"] .term-card-active {
+                    border-color: rgba(17, 34, 80, 0.35);
+                    box-shadow: 0 14px 28px -12px rgba(17, 34, 80, 0.16);
+                }
+
+                .term-badge-active {
+                    background: #E7E2CE;
+                    border-color: #E7E2CE;
+                    color: #112250;
+                }
+                [data-theme="light"] .term-badge-active {
+                    background: #112250;
+                    border-color: #112250;
+                    color: #F5F4F0;
+                }
+
+                .term-badge-inactive {
+                    background: rgba(59, 80, 125, 0.25);
+                    border-color: rgba(190, 183, 167, 0.28);
+                    color: #BEB7A7;
+                }
+                [data-theme="light"] .term-badge-inactive {
+                    background: rgba(231, 226, 206, 0.6);
+                    border-color: rgba(17, 34, 80, 0.18);
+                    color: #3B507D;
+                }
+
+                .term-badge-muted {
+                    background: rgba(190, 183, 167, 0.14);
+                    border-color: rgba(190, 183, 167, 0.32);
+                    color: #BEB7A7;
+                }
+                [data-theme="light"] .term-badge-muted {
+                    background: rgba(59, 80, 125, 0.1);
+                    border-color: rgba(59, 80, 125, 0.28);
+                    color: #3B507D;
+                }
+            `}</style>
         </div>
     );
 };
