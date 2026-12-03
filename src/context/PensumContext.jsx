@@ -361,12 +361,12 @@ export const PensumProvider = ({ children }) => {
                 r.finalGrade !== undefined &&
                 String(r.status || '').toUpperCase() === 'PASSED'
         );
-        if (gradedRecords.length === 0) return null;
+        if (passedRecords.length === 0) return null;
 
         let weightedSum = 0;
         let gradedCredits = 0;
 
-        gradedRecords.forEach((r) => {
+        passedRecords.forEach((r) => {
             const credits = Number(r.subject?.credits || 0);
             if (credits > 0) {
                 weightedSum += Number(r.finalGrade) * credits;
@@ -378,8 +378,8 @@ export const PensumProvider = ({ children }) => {
             return (weightedSum / gradedCredits).toFixed(2);
         }
 
-        const total = gradedRecords.reduce((acc, r) => acc + Number(r.finalGrade), 0);
-        return (total / gradedRecords.length).toFixed(2);
+        const total = passedRecords.reduce((acc, r) => acc + Number(r.finalGrade), 0);
+        return (total / passedRecords.length).toFixed(2);
     }, [user]);
 
     const syncGlobalData = (_targetUserCode, newRecords) => {
