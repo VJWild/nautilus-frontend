@@ -61,7 +61,7 @@ function App() {
                                 <Route
                                     path="horario"
                                     element={
-                                        <PrivateRoute allowedRoles={['STUDENT']}>
+                                        <PrivateRoute allowedRoles={['STUDENT', 'TEACHER']}>
                                             <Schedule />
                                         </PrivateRoute>
                                     }

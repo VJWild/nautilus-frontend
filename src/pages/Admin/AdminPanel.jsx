@@ -3,10 +3,12 @@ import { useLocation } from 'react-router-dom';
 import {
     ShieldCheck,
     Calendar,
+    Clock,
     Users,
     Layers,
     FileSpreadsheet,
     Newspaper,
+    KeyRound,
     CheckCircle2,
     AlertCircle,
     X,
@@ -18,9 +20,19 @@ import AcademicTermsTab from './components/AcademicTermsTab';
 import TeachersTab from './components/TeachersTab';
 import SectionsTab from './components/SectionsTab';
 import ExcelImportTab from './components/ExcelImportTab';
+import AdminSchedulesTab from './components/AdminSchedulesTab';
 import NewsTab from './components/NewsTab';
+import VouchersTab from './components/VouchersTab';
 
-const VALID_TABS = new Set(['periodos', 'profesores', 'secciones', 'importar', 'noticias']);
+const VALID_TABS = new Set([
+    'periodos',
+    'profesores',
+    'secciones',
+    'horarios',
+    'importar',
+    'vouchers',
+    'noticias',
+]);
 
 const AdminPanel = () => {
     const location = useLocation();
@@ -41,6 +53,7 @@ const AdminPanel = () => {
 
     const [sectionsCount, setSectionsCount] = useState(null);
     const [newsCount, setNewsCount] = useState(null);
+    const [vouchersCount, setVouchersCount] = useState(null);
     const [presetSectionTermId, setPresetSectionTermId] = useState('');
 
     useEffect(() => {
@@ -66,7 +79,10 @@ const AdminPanel = () => {
             const { data } = await nautilusApi.get('/academic-terms');
             setTerms(Array.isArray(data) ? data : []);
         } catch (err) {
-            showFeedback('error', extractApiError(err, 'No se pudieron cargar los períodos académicos.'));
+            showFeedback(
+                'error',
+                extractApiError(err, 'No se pudieron cargar los períodos académicos.')
+            );
         } finally {
             setLoadingTerms(false);
         }
@@ -78,7 +94,10 @@ const AdminPanel = () => {
             const { data } = await nautilusApi.get('/teachers');
             setTeachers(Array.isArray(data) ? data : []);
         } catch (err) {
-            showFeedback('error', extractApiError(err, 'No se pudo cargar el directorio de profesores.'));
+            showFeedback(
+                'error',
+                extractApiError(err, 'No se pudo cargar el directorio de profesores.')
+            );
         } finally {
             setLoadingTeachers(false);
         }
@@ -97,11 +116,23 @@ const AdminPanel = () => {
         }
     }, []);
 
+    const fetchVouchersCount = useCallback(async () => {
+        try {
+            const { data } = await nautilusApi.get('/onboarding/vouchers');
+            if (Array.isArray(data)) {
+                setVouchersCount(data.length);
+            }
+        } catch {
+            // Silencioso; VouchersTab mostrará cualquier error al abrir la pestaña
+        }
+    }, []);
+
     useEffect(() => {
         fetchTerms();
         fetchTeachers();
         fetchNewsCount();
-    }, [fetchTerms, fetchTeachers, fetchNewsCount]);
+        fetchVouchersCount();
+    }, [fetchTerms, fetchTeachers, fetchNewsCount, fetchVouchersCount]);
 
     const handleViewImportedSections = (termId) => {
         setPresetSectionTermId(String(termId));
@@ -112,7 +143,9 @@ const AdminPanel = () => {
         { id: 'periodos', icon: Calendar, label: 'Períodos Académicos', count: terms.length },
         { id: 'profesores', icon: Users, label: 'Profesores', count: teachers.length },
         { id: 'secciones', icon: Layers, label: 'Secciones y Horarios', count: sectionsCount },
+        { id: 'horarios', icon: Clock, label: 'Horarios Oficiales' },
         { id: 'importar', icon: FileSpreadsheet, label: 'Importar Excel' },
+        { id: 'vouchers', icon: KeyRound, label: 'Vouchers', count: vouchersCount },
         { id: 'noticias', icon: Newspaper, label: 'Noticias', count: newsCount },
     ];
 
@@ -126,7 +159,7 @@ const AdminPanel = () => {
                         <span>Panel Administrador</span>
                     </h2>
                     <p className="theme-text-secondary font-normal text-xs sm:text-sm mt-1">
-                        Gestión académica integral UMC: períodos, cuerpo docente, secciones, horarios y noticias institucionales.
+                        Gestión académica integral UMC: períodos, cuerpo docente, secciones, horarios oficiales, vouchers y noticias institucionales.
                     </p>
                 </div>
 
@@ -174,14 +207,14 @@ const AdminPanel = () => {
             )}
 
             {/* Navegación por Pestañas */}
-            <div className="flex gap-2 glass-panel p-2 rounded-2xl overflow-x-auto custom-scrollbar w-full lg:w-fit">
+            <div className="flex gap-2 glass-panel p-2 rounded-2xl overflow-x-auto custom-scrollbar w-full">
                 {TABS.map((tab) => {
                     const active = activeTab === tab.id;
                     return (
                         <button
                             key={tab.id}
                             onClick={() => setActiveTab(tab.id)}
-                            className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                            className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
                                 active
                                     ? 'apple-btn-primary'
                                     : 'theme-text-secondary hover:theme-text-primary'
@@ -236,6 +269,13 @@ const AdminPanel = () => {
                 />
             )}
 
+            {activeTab === 'horarios' && (
+                <AdminSchedulesTab
+                    activeTerm={activeTerm}
+                    showFeedback={showFeedback}
+                />
+            )}
+
             {activeTab === 'importar' && (
                 <ExcelImportTab
                     terms={terms}
@@ -246,25 +286,19 @@ const AdminPanel = () => {
                 />
             )}
 
+            {activeTab === 'vouchers' && (
+                <VouchersTab
+                    onCountChange={setVouchersCount}
+                    showFeedback={showFeedback}
+                />
+            )}
+
             {activeTab === 'noticias' && (
                 <NewsTab
                     onCountChange={setNewsCount}
                     showFeedback={showFeedback}
                 />
             )}
-
-            <style>{`
-                .nautilus-input {
-                    background: var(--glass-card-bg);
-                    border: 1px solid var(--glass-border);
-                    color: var(--text-primary);
-                    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-                }
-                .nautilus-input:focus {
-                    background: var(--glass-panel-bg);
-                    border-color: var(--glass-border-hover);
-                }
-            `}</style>
         </div>
     );
 };

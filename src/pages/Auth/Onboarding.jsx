@@ -1,17 +1,36 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-    Anchor, ChevronRight, GraduationCap, CheckCircle,
-    Plus, CheckCircle2, User, Book, ChevronDown, ChevronUp,
-    Lock, Phone, Calendar, Loader2, Sun, Moon, ArrowLeft
+    Anchor,
+    ChevronRight,
+    GraduationCap,
+    CheckCircle2,
+    User,
+    BookOpen,
+    ShieldCheck,
+    Phone,
+    Calendar,
+    Mail,
+    KeyRound,
+    AlertCircle,
+    Loader2,
+    Sun,
+    Moon,
+    ArrowLeft,
 } from 'lucide-react';
-
-import { ROMANOS } from '../../mocks/data';
-import nautilusApi from '../../api/nautilusApi';
+import nautilusApi, { extractApiError } from '../../api/nautilusApi';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 
-const FloatingInput = ({ label, name, type = 'text', icon: Icon, value, onChange, required = false }) => (
+const FloatingInput = ({
+    label,
+    name,
+    type = 'text',
+    icon: Icon,
+    value,
+    onChange,
+    required = false,
+}) => (
     <div className="relative mb-5">
         <div className="absolute left-4 top-1/2 -translate-y-1/2 theme-text-secondary transition-colors z-10 pointer-events-none">
             {Icon && <Icon size={18} />}
@@ -31,151 +50,100 @@ const FloatingInput = ({ label, name, type = 'text', icon: Icon, value, onChange
     </div>
 );
 
-const Onboarding = () => {
-    const [step, setStep] = useState(1);
-    const [approvedSubjects, setApprovedSubjects] = useState(new Set());
-    const [isFinalizing, setIsFinalizing] = useState(false);
-    const [collapsedSemesters, setCollapsedSemesters] = useState(new Set());
+const splitFullNameSuggestion = (fullName = '') => {
+    const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return { firstName: '', lastName: '' };
+    if (parts.length === 1) return { firstName: parts[0], lastName: '' };
+    if (parts.length === 2) return { firstName: parts[0], lastName: parts[1] };
+    const splitAt = Math.ceil(parts.length / 2);
+    return {
+        firstName: parts.slice(0, splitAt).join(' '),
+        lastName: parts.slice(splitAt).join(' '),
+    };
+};
 
+const Onboarding = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const { setSession } = useAuth();
     const { theme, toggleTheme } = useTheme();
 
     const credentials = location.state?.credentials;
-    const catalog = location.state?.catalog;
+    const voucherInfo = location.state?.voucherInfo;
 
-    // Si no viene de auth, lo redirige
+    const [step, setStep] = useState(1); // 1: Verificar Comprobante | 2: Ficha Estudiantil
+    const [isFinalizing, setIsFinalizing] = useState(false);
+    const [error, setError] = useState('');
+
+    // Si no viene con credenciales + voucher validado desde /auth, redirigir
     useEffect(() => {
-        if (!credentials || !catalog) navigate('/auth');
-    }, [credentials, catalog, navigate]);
+        if (!credentials || !voucherInfo) {
+            navigate('/auth', { replace: true });
+        }
+    }, [credentials, voucherInfo, navigate]);
 
-    const studentCode = credentials?.studentCode || '';
-    const detectedCareer = catalog?.career || { name: '' };
-    const mentions = catalog?.mentions || [];
-    const allCareerSubjects = catalog?.subjects || [];
+    const nameSuggestion = splitFullNameSuggestion(voucherInfo?.studentName);
 
     const [onboardingData, setOnboardingData] = useState({
-        firstName: '',
-        lastName: '',
+        firstName: nameSuggestion.firstName,
+        lastName: nameSuggestion.lastName,
         birthDate: '',
         phoneNumber: '',
-        careerId: detectedCareer.id,
-        mentionId: mentions[0]?.id || '',
     });
 
     const handleInputChange = (e) => {
         setOnboardingData({ ...onboardingData, [e.target.name]: e.target.value });
+        setError('');
     };
 
-    const handleMencionChange = (e) => {
-        setOnboardingData({
-            ...onboardingData,
-            mentionId: parseInt(e.target.value, 10),
-        });
-        setApprovedSubjects(new Set());
-    };
+    const handleFinalize = async (e) => {
+        e.preventDefault();
+        if (!credentials) return;
 
-    // Filtrar asignaturas según la mención elegida
-    const subjectsForMencion = useMemo(() => {
-        return allCareerSubjects.filter(
-            (m) => m.mentionId === null || m.mentionId === onboardingData.mentionId
-        );
-    }, [allCareerSubjects, onboardingData.mentionId]);
+        const firstName = onboardingData.firstName.trim();
+        const lastName = onboardingData.lastName.trim();
+        const phoneNumber = onboardingData.phoneNumber.trim();
 
-    // Agrupar asignaturas por semestre
-    const groupedSubjects = useMemo(() => {
-        const groups = {};
-        subjectsForMencion.forEach((m) => {
-            if (!groups[m.semester]) groups[m.semester] = [];
-            groups[m.semester].push(m);
-        });
-        return groups;
-    }, [subjectsForMencion]);
-
-    // Bloquear electivas adicionales si ya se seleccionó una en el mismo semestre
-    const isElectiveDisabled = (subject, currentApprovedSet) => {
-        if (subject.type !== 'ELECTIVE') return false;
-        if (currentApprovedSet.has(subject.id)) return false;
-
-        return subjectsForMencion
-            .filter((s) => s.semester === subject.semester && s.type === 'ELECTIVE')
-            .some((s) => currentApprovedSet.has(s.id));
-    };
-
-    // Devuelve los prerrequisitos que aún no han sido marcados
-    const getMissingPrerequisites = (subject, currentApprovedSet) => {
-        if (!subject.prerequisites || subject.prerequisites.length === 0) return [];
-        return subject.prerequisites
-            .map((p) => p.prerequisiteSubject)
-            .filter((prereq) => !currentApprovedSet.has(prereq.id));
-    };
-
-    // Combina bloqueo por electiva + bloqueo por prerrequisitos
-    const isSubjectDisabled = (subject, currentApprovedSet) => {
-        if (isElectiveDisabled(subject, currentApprovedSet)) return true;
-        return getMissingPrerequisites(subject, currentApprovedSet).length > 0;
-    };
-
-    // Desmarca una o varias materias y, en cascada, todas las que dependan de ellas
-    const removeWithDependents = (idsToRemove, currentSet) => {
-        const next = new Set(currentSet);
-        const queue = Array.isArray(idsToRemove) ? [...idsToRemove] : [idsToRemove];
-
-        while (queue.length > 0) {
-            const currentId = queue.shift();
-            if (!next.has(currentId)) continue;
-            next.delete(currentId);
-
-            subjectsForMencion.forEach((subj) => {
-                const dependsOnCurrent = subj.prerequisites?.some(
-                    (p) => p.prerequisiteSubject.id === currentId
-                );
-                if (dependsOnCurrent && next.has(subj.id)) {
-                    queue.push(subj.id);
-                }
-            });
+        if (!firstName || !lastName || !onboardingData.birthDate || !phoneNumber) {
+            setError('Completa todos los campos personales obligatorios.');
+            return;
         }
-        return next;
-    };
 
-    const toggleSemesterCollapse = (sem) => {
-        const newSet = new Set(collapsedSemesters);
-        if (newSet.has(sem)) newSet.delete(sem);
-        else newSet.add(sem);
-        setCollapsedSemesters(newSet);
-    };
-
-    const handleFinalize = async () => {
         setIsFinalizing(true);
+        setError('');
         try {
             const payload = {
                 studentCode: credentials.studentCode,
+                verificationCode: credentials.verificationCode,
+                firstName,
+                lastName,
                 email: credentials.email,
-                password: credentials.password,
-                firstName: onboardingData.firstName.trim(),
-                lastName: onboardingData.lastName.trim(),
                 birthDate: onboardingData.birthDate,
-                phoneNumber: onboardingData.phoneNumber.trim(),
-                ...(onboardingData.mentionId ? { mentionId: onboardingData.mentionId } : {}),
-                approvedSubjectsIds: Array.from(approvedSubjects),
+                phoneNumber,
+                password: credentials.password,
             };
 
             const { data } = await nautilusApi.post('/auth/register', payload);
-
             await setSession(data.accessToken);
             navigate('/app');
         } catch (err) {
-            const msg = err.response?.data?.message;
-            alert(Array.isArray(msg) ? msg[0] : msg || 'Error al completar el registro');
+            setError(
+                extractApiError(
+                    err,
+                    'No se pudo completar el registro. Verifica que tu código estudiantil y correo coincidan con el voucher.'
+                )
+            );
         } finally {
             setIsFinalizing(false);
         }
     };
 
+    if (!credentials || !voucherInfo) return null;
+
+    const subjectsCount = Number(voucherInfo.approvedSubjectsCount ?? 0);
+
     return (
         <div className="min-h-screen w-full bg-atmosphere flex flex-col justify-between p-6 md:p-10 relative overflow-hidden select-none">
-
             {/* Barra Superior */}
             <header className="relative z-30 w-full max-w-5xl mx-auto flex items-center justify-between">
                 <button
@@ -188,7 +156,7 @@ const Onboarding = () => {
 
                 <div className="flex items-center gap-3">
                     <span className="glass-pill px-4 py-2 rounded-full text-[11px] tracking-[0.18em] uppercase theme-text-secondary">
-                        Paso {step} de 3
+                        Paso {step} de 2
                     </span>
 
                     <button
@@ -212,36 +180,34 @@ const Onboarding = () => {
             </header>
 
             {/* Contenedor Principal Glassmorphic */}
-            <main className="relative z-10 my-auto w-full max-w-[1040px] mx-auto py-4">
-                <div className="w-full min-h-[620px] md:h-[610px] glass-panel rounded-[2.5rem] overflow-hidden flex flex-col md:flex-row relative">
-
+            <main className="relative z-10 my-auto w-full max-w-[1000px] mx-auto py-4">
+                <div className="w-full min-h-[600px] glass-panel rounded-[2.5rem] overflow-hidden flex flex-col md:flex-row relative">
                     {/* Panel Lateral Izquierdo */}
                     <div className="md:w-1/3 nautilus-side-panel p-10 flex flex-col justify-between relative overflow-hidden shrink-0">
                         <div className="space-y-4 relative z-10">
                             <div className="glass-pill px-3.5 py-1.5 rounded-full w-fit flex items-center gap-2">
-                                <span className="w-1.5 h-1.5 rounded-full bg-current theme-text-accent" />
-                                <span className="text-[10px] tracking-[0.2em] uppercase theme-text-secondary">
-                                    Nautilus • Registro
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                <span className="text-[10px] tracking-[0.2em] uppercase text-emerald-300">
+                                    Voucher Verificado
                                 </span>
                             </div>
 
                             <h2 className="text-3xl font-semibold leading-tight theme-text-primary pt-2">
-                                Configura tu Perfil
+                                Activa tu Expediente
                             </h2>
 
                             <p className="theme-text-secondary text-sm font-normal leading-relaxed">
-                                {step === 1 && 'Completa tus datos personales para aperturar tu expediente estudiantil.'}
-                                {step === 2 && 'Verifica tu carrera y selecciona tu mención de especialidad.'}
-                                {step === 3 && 'Marca las asignaturas que ya has aprobado en tu pensum.'}
+                                {step === 1
+                                    ? 'Confirma los datos académicos cargados por Control de Estudios en tu comprobante.'
+                                    : 'Completa tu ficha personal para crear tu cuenta y cargar automáticamente tu historial.'}
                             </p>
                         </div>
 
                         {/* Indicador de Pasos */}
                         <div className="space-y-4 my-8 relative z-10">
                             {[
-                                { label: 'DATOS PERSONALES', icon: User },
-                                { label: 'ESPECIALIDAD', icon: GraduationCap },
-                                { label: 'RÉCORD DE NOTAS', icon: Book }
+                                { label: 'COMPROBANTE UMC', icon: ShieldCheck },
+                                { label: 'FICHA PERSONAL', icon: User },
                             ].map((item, i) => {
                                 const currentStep = i + 1;
                                 const isActive = step === currentStep;
@@ -251,7 +217,9 @@ const Onboarding = () => {
                                     <div
                                         key={item.label}
                                         className={`flex items-center gap-3.5 text-xs tracking-wider transition-all ${
-                                            step >= currentStep ? 'theme-text-primary opacity-100' : 'theme-text-secondary opacity-40'
+                                            step >= currentStep
+                                                ? 'theme-text-primary opacity-100'
+                                                : 'theme-text-secondary opacity-40'
                                         }`}
                                     >
                                         <div
@@ -263,34 +231,159 @@ const Onboarding = () => {
                                                         : 'glass-pill'
                                             }`}
                                         >
-                                            {isCompleted ? <CheckCircle2 size={16} /> : <item.icon size={16} />}
+                                            {isCompleted ? (
+                                                <CheckCircle2 size={16} />
+                                            ) : (
+                                                <item.icon size={16} />
+                                            )}
                                         </div>
-                                        <span className="text-[11px] tracking-[0.14em]">{item.label}</span>
+                                        <span className="text-[11px] tracking-[0.14em]">
+                                            {item.label}
+                                        </span>
                                     </div>
                                 );
                             })}
                         </div>
 
-                        <p className="text-[10px] theme-text-secondary opacity-60 uppercase tracking-[0.2em] relative z-10">
-                            ID: {studentCode}
+                        <p className="text-[10px] theme-text-secondary opacity-60 uppercase tracking-[0.2em] relative z-10 truncate">
+                            ID: {credentials.studentCode}
                         </p>
 
-                        <Anchor size={240} className="absolute -bottom-16 -right-16 theme-text-primary opacity-5 rotate-12 pointer-events-none" />
+                        <Anchor
+                            size={240}
+                            className="absolute -bottom-16 -right-16 theme-text-primary opacity-5 rotate-12 pointer-events-none"
+                        />
                     </div>
 
                     {/* Panel Derecho de Contenido */}
                     <div className="flex-1 p-8 md:p-12 flex flex-col overflow-y-auto custom-scrollbar">
-
-                        {/* PASO 1: DATOS PERSONALES */}
+                        {/* PASO 1: CONFIRMACIÓN DEL VOUCHER */}
                         {step === 1 && (
-                            <div className="my-auto max-w-md mx-auto w-full space-y-2">
-                                <div className="mb-6">
+                            <div className="my-auto max-w-lg mx-auto w-full space-y-6">
+                                <div>
                                     <p className="text-[11px] uppercase tracking-[0.22em] theme-text-secondary mb-1">
-                                        Paso 1 • Ficha Estudiantil
+                                        Paso 1 • Datos Validados por Control de Estudios
+                                    </p>
+                                    <h3 className="text-3xl font-semibold theme-text-primary tracking-tight">
+                                        Verifica tu Comprobante
+                                    </h3>
+                                </div>
+
+                                {/* Tarjeta Resumen del Voucher */}
+                                <div className="apple-card rounded-2xl p-5 border border-emerald-400/35 bg-emerald-500/5 space-y-4">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-11 h-11 rounded-xl bg-emerald-400/20 text-emerald-400 flex items-center justify-center shrink-0">
+                                            <ShieldCheck size={22} />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="text-[10px] uppercase tracking-widest text-emerald-400 font-semibold">
+                                                Código Disponible y Auténtico
+                                            </p>
+                                            <p className="text-base font-semibold theme-text-primary truncate">
+                                                {voucherInfo.studentName}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-current/10">
+                                        <div className="glass-pill p-3.5 rounded-xl">
+                                            <p className="text-[10px] uppercase theme-text-secondary flex items-center gap-1.5">
+                                                <GraduationCap size={12} className="theme-text-accent" />
+                                                Carrera
+                                            </p>
+                                            <p className="font-semibold theme-text-primary mt-1">
+                                                {voucherInfo.career?.name}
+                                            </p>
+                                            <p className="text-[11px] theme-text-accent uppercase">
+                                                {voucherInfo.career?.code}
+                                            </p>
+                                        </div>
+
+                                        <div className="glass-pill p-3.5 rounded-xl">
+                                            <p className="text-[10px] uppercase theme-text-secondary flex items-center gap-1.5">
+                                                <BookOpen size={12} className="theme-text-accent" />
+                                                Mención y Récord
+                                            </p>
+                                            <p className="font-semibold theme-text-primary mt-1">
+                                                {voucherInfo.mention?.name || 'Sin mención / Tronco común'}
+                                            </p>
+                                            <p className="text-[11px] text-emerald-300 font-normal">
+                                                {subjectsCount > 0
+                                                    ? `${subjectsCount} ${
+                                                          subjectsCount === 1
+                                                              ? 'materia histórica cargada'
+                                                              : 'materias históricas cargadas'
+                                                      }`
+                                                    : 'Estudiante de Nuevo Ingreso'}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="glass-pill px-4 py-3 rounded-xl space-y-1.5 text-[11px]">
+                                        <p className="flex items-center justify-between gap-2">
+                                            <span className="theme-text-secondary flex items-center gap-1.5">
+                                                <KeyRound size={12} className="theme-text-accent" />
+                                                Voucher:
+                                            </span>
+                                            <span className="font-mono theme-text-primary truncate">
+                                                {credentials.verificationCode}
+                                            </span>
+                                        </p>
+                                        <p className="flex items-center justify-between gap-2">
+                                            <span className="theme-text-secondary flex items-center gap-1.5">
+                                                <Mail size={12} className="theme-text-accent" />
+                                                Correo:
+                                            </span>
+                                            <span className="theme-text-primary truncate">
+                                                {credentials.email}
+                                            </span>
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <p className="text-xs theme-text-secondary font-normal leading-relaxed">
+                                    Al finalizar el siguiente paso, tu carrera, mención y récord de calificaciones del comprobante se vincularán automáticamente a tu perfil y el código quedará marcado como utilizado.
+                                </p>
+
+                                <div className="flex gap-3 pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => navigate('/auth')}
+                                        className="apple-btn-glass px-6 py-4 rounded-2xl text-xs uppercase tracking-wider cursor-pointer"
+                                    >
+                                        Corregir Datos
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setStep(2)}
+                                        className="apple-btn-primary flex-1 py-4 rounded-2xl text-sm font-semibold uppercase tracking-wider flex justify-center items-center gap-2 cursor-pointer"
+                                    >
+                                        <span>Confirmar y Continuar</span>
+                                        <ChevronRight size={18} />
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* PASO 2: FICHA ESTUDIANTIL Y REGISTRO FINAL */}
+                        {step === 2 && (
+                            <form
+                                onSubmit={handleFinalize}
+                                className="my-auto max-w-md mx-auto w-full space-y-2"
+                            >
+                                <div className="mb-5">
+                                    <p className="text-[11px] uppercase tracking-[0.22em] theme-text-secondary mb-1">
+                                        Paso 2 • Ficha Estudiantil
                                     </p>
                                     <h3 className="text-3xl font-semibold theme-text-primary tracking-tight">
                                         Información Personal
                                     </h3>
+                                    <p className="text-xs theme-text-secondary font-normal mt-1">
+                                        Titular del voucher:{' '}
+                                        <strong className="theme-text-primary">
+                                            {voucherInfo.studentName}
+                                        </strong>
+                                    </p>
                                 </div>
 
                                 <FloatingInput
@@ -309,19 +402,15 @@ const Onboarding = () => {
                                     onChange={handleInputChange}
                                     required
                                 />
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <FloatingInput
-                                        label="Fecha de Nacimiento"
-                                        name="birthDate"
-                                        type="date"
-                                        icon={Calendar}
-                                        value={onboardingData.birthDate}
-                                        onChange={handleInputChange}
-                                        required
-                                    />
-                                </div>
-
+                                <FloatingInput
+                                    label="Fecha de Nacimiento"
+                                    name="birthDate"
+                                    type="date"
+                                    icon={Calendar}
+                                    value={onboardingData.birthDate}
+                                    onChange={handleInputChange}
+                                    required
+                                />
                                 <FloatingInput
                                     label="Teléfono Móvil"
                                     name="phoneNumber"
@@ -332,274 +421,49 @@ const Onboarding = () => {
                                     required
                                 />
 
-                                <div className="pt-2">
+                                {error && (
+                                    <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/35 text-red-300 text-xs flex items-start gap-2.5">
+                                        <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                                        <span>{error}</span>
+                                    </div>
+                                )}
+
+                                <div className="pt-3 flex gap-3">
                                     <button
                                         type="button"
-                                        onClick={() => setStep(2)}
-                                        disabled={!onboardingData.firstName || !onboardingData.lastName || !onboardingData.phoneNumber || !onboardingData.birthDate}
-                                        className="apple-btn-primary w-full py-4 rounded-2xl text-sm font-semibold uppercase tracking-wider flex justify-center items-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                                    >
-                                        <span>Siguiente Paso</span>
-                                        <ChevronRight size={18} />
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* PASO 2: ESPECIALIZACIÓN */}
-                        {step === 2 && (
-                            <div className="my-auto max-w-md mx-auto w-full space-y-6">
-                                <div className="flex justify-center">
-                                    <div className="apple-card w-16 h-16 rounded-2xl flex items-center justify-center">
-                                        <GraduationCap size={32} className="theme-text-accent" />
-                                    </div>
-                                </div>
-
-                                <div className="text-center">
-                                    <p className="text-[11px] uppercase tracking-[0.22em] theme-text-secondary mb-1">
-                                        Paso 2 • Plan de Estudios
-                                    </p>
-                                    <h3 className="text-3xl font-semibold theme-text-primary tracking-tight">
-                                        Especialización
-                                    </h3>
-                                </div>
-
-                                <div className="space-y-4">
-                                    <div>
-                                        <label className="text-[10px] theme-text-secondary uppercase tracking-[0.18em] mb-2 ml-2 block">
-                                            Carrera Detectada
-                                        </label>
-                                        <div className="nautilus-input w-full px-4 py-4 rounded-2xl flex items-center justify-between opacity-80">
-                                            <span className="text-sm">{detectedCareer.name}</span>
-                                            <Lock size={16} className="theme-text-secondary" />
-                                        </div>
-                                    </div>
-
-                                    <div>
-                                        <label className="text-[10px] theme-text-secondary uppercase tracking-[0.18em] mb-2 ml-2 block">
-                                            Mención de Especialidad
-                                        </label>
-                                        <div className="relative">
-                                            {mentions.length > 0 && (
-                                                <select
-                                                    name="mentionId"
-                                                    value={onboardingData.mentionId}
-                                                    onChange={handleMencionChange}
-                                                    className="nautilus-input w-full px-4 py-4 rounded-2xl outline-none appearance-none cursor-pointer text-sm"
-                                                >
-                                                    {mentions.map((m) => (
-                                                        <option key={m.id} value={m.id} className="bg-[#112250] text-[#F5F4F0]">
-                                                            {m.name}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            )}
-                                            {mentions.length === 0 && (
-                                                <select
-                                                    name="mentionId"
-                                                    value={onboardingData.mentionId}
-                                                    onChange={handleMencionChange}
-                                                    className="nautilus-input w-full px-4 py-4 rounded-2xl outline-none appearance-none cursor-pointer text-sm"
-                                                    disabled
-                                                >
-                                                    <option value="">Carrera sin menciones.</option>
-                                                </select>
-                                            )}
-
-                                            <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 theme-text-secondary pointer-events-none" size={18} />
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="flex gap-3 pt-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setStep(1)}
-                                        className="apple-btn-glass px-6 py-4 rounded-2xl text-xs uppercase tracking-wider cursor-pointer"
-                                    >
-                                        Regresar
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setStep(3)}
-                                        className="apple-btn-primary flex-1 py-4 rounded-2xl text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
-                                    >
-                                        <span>Registrar Pensum</span>
-                                        <ChevronRight size={18} />
-                                    </button>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* PASO 3: REGISTRO DE NOTAS */}
-                        {step === 3 && (
-                            <div className="flex flex-col h-full min-h-0">
-                                <div className="mb-5 flex justify-between items-end shrink-0">
-                                    <div>
-                                        <p className="text-[11px] uppercase tracking-[0.22em] theme-text-secondary mb-1">
-                                            Paso 3 • Avance Académico
-                                        </p>
-                                        <h3 className="text-2xl font-semibold theme-text-primary tracking-tight">
-                                            Materias Aprobadas
-                                        </h3>
-                                    </div>
-
-                                    <div className="glass-pill px-4 py-2 rounded-2xl text-right">
-                                        <span className="block text-[10px] theme-text-secondary uppercase tracking-wider">
-                                            Seleccionadas
-                                        </span>
-                                        <span className="text-xl theme-text-primary">{approvedSubjects.size}</span>
-                                    </div>
-                                </div>
-
-                                {/* Lista de Semestres */}
-                                <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-4 min-h-0">
-                                    {Object.entries(groupedSubjects).map(([sem, subjects]) => {
-                                        const numSem = parseInt(sem, 10);
-                                        const isCollapsed = collapsedSemesters.has(numSem);
-                                        const allSelected = subjects.every((m) => approvedSubjects.has(m.id));
-
-                                        return (
-                                            <div key={sem} className="glass-pill p-4 rounded-2xl space-y-3">
-                                                <div className="flex items-center justify-between">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => toggleSemesterCollapse(numSem)}
-                                                        className="flex items-center gap-2.5 cursor-pointer"
-                                                    >
-                                                        <div className="w-7 h-7 rounded-lg apple-card flex items-center justify-center theme-text-accent">
-                                                            {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                                                        </div>
-                                                        <h4 className="text-xs uppercase tracking-[0.18em] theme-text-primary">
-                                                            Semestre {ROMANOS[numSem - 1] || numSem}
-                                                        </h4>
-                                                    </button>
-
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setApprovedSubjects((prev) => {
-                                                                if (allSelected) {
-                                                                    return removeWithDependents(
-                                                                        subjects.map((m) => m.id),
-                                                                        prev
-                                                                    );
-                                                                }
-                                                                const next = new Set(prev);
-                                                                subjects.forEach((m) => {
-                                                                    if (!isSubjectDisabled(m, next)) next.add(m.id);
-                                                                });
-                                                                return next;
-                                                            });
-                                                        }}
-                                                        className="apple-btn-glass text-[10px] uppercase tracking-wider px-3 py-1.5 rounded-xl cursor-pointer"
-                                                    >
-                                                        {allSelected ? 'Desmarcar Todo' : 'Marcar Todo'}
-                                                    </button>
-                                                </div>
-
-                                                {!isCollapsed && (
-                                                    <div className="grid grid-cols-1 gap-2 pt-1">
-                                                        {subjects.map((m) => {
-                                                            const isSelected = approvedSubjects.has(m.id);
-                                                            const missingPrereqs = getMissingPrerequisites(m, approvedSubjects);
-                                                            const isBlocked = !isSelected && isSubjectDisabled(m, approvedSubjects);
-
-                                                            return (
-                                                                <div
-                                                                    key={m.id}
-                                                                    onClick={() => {
-                                                                        if (isBlocked) return;
-                                                                        setApprovedSubjects((prev) => {
-                                                                            if (prev.has(m.id)) {
-                                                                                return removeWithDependents(m.id, prev);
-                                                                            }
-                                                                            const n = new Set(prev);
-                                                                            n.add(m.id);
-                                                                            return n;
-                                                                        });
-                                                                    }}
-                                                                    className={`p-3.5 rounded-xl border transition-all flex items-center justify-between cursor-pointer ${
-                                                                        isSelected
-                                                                            ? 'nautilus-subject-selected'
-                                                                            : isBlocked
-                                                                                ? 'opacity-40 cursor-not-allowed border-current/10'
-                                                                                : 'apple-card'
-                                                                    }`}
-                                                                >
-                                                                    <div>
-                                                                        <div className="flex items-center gap-2 mb-0.5">
-                                                                            <span className="text-[10px] theme-text-secondary uppercase tracking-wider">
-                                                                                {m.code} • {m.credits} UC
-                                                                            </span>
-                                                                            {m.type === 'ELECTIVE' && (
-                                                                                <span className="glass-pill text-[9px] theme-text-accent px-2 py-0.5 rounded uppercase">
-                                                                                    Electiva
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                        <p className="text-sm theme-text-primary">{m.name}</p>
-                                                                        {missingPrereqs.length > 0 && (
-                                                                            <p className="text-[10px] theme-text-secondary mt-0.5">
-                                                                                Requiere: {missingPrereqs.map((p) => p.name).join(', ')}
-                                                                            </p>
-                                                                        )}
-                                                                    </div>
-
-                                                                    <div
-                                                                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all ${
-                                                                            isSelected
-                                                                                ? 'apple-btn-primary'
-                                                                                : 'glass-pill theme-text-secondary'
-                                                                        }`}
-                                                                    >
-                                                                        {isSelected ? (
-                                                                            <CheckCircle size={17} />
-                                                                        ) : isBlocked ? (
-                                                                            <Lock size={15} />
-                                                                        ) : (
-                                                                            <Plus size={17} />
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-
-                                {/* Botones Finales */}
-                                <div className="pt-5 flex gap-3 border-t border-current/10 mt-4 shrink-0">
-                                    <button
-                                        type="button"
-                                        onClick={() => setStep(2)}
-                                        className="apple-btn-glass px-6 py-4 rounded-2xl text-xs uppercase tracking-wider cursor-pointer"
-                                    >
-                                        Regresar
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={handleFinalize}
                                         disabled={isFinalizing}
-                                        className="apple-btn-primary flex-1 py-4 rounded-2xl text-sm uppercase tracking-wider flex justify-center items-center gap-2 cursor-pointer"
+                                        onClick={() => setStep(1)}
+                                        className="apple-btn-glass px-6 py-4 rounded-2xl text-xs uppercase tracking-wider cursor-pointer disabled:opacity-40"
+                                    >
+                                        Regresar
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={
+                                            isFinalizing ||
+                                            !onboardingData.firstName.trim() ||
+                                            !onboardingData.lastName.trim() ||
+                                            !onboardingData.birthDate ||
+                                            !onboardingData.phoneNumber.trim()
+                                        }
+                                        className="apple-btn-primary flex-1 py-4 rounded-2xl text-sm font-semibold uppercase tracking-wider flex justify-center items-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
                                     >
                                         {isFinalizing ? (
                                             <>
-                                                <Loader2 className="animate-spin" size={18} /> Guardando...
+                                                <Loader2 className="animate-spin" size={18} />
+                                                <span>Activando cuenta...</span>
                                             </>
                                         ) : (
-                                            <span>Completar Registro</span>
+                                            <>
+                                                <span>Completar Registro</span>
+                                                <CheckCircle2 size={17} />
+                                            </>
                                         )}
                                     </button>
                                 </div>
-                            </div>
+                            </form>
                         )}
-
                     </div>
-
                 </div>
             </main>
 
@@ -636,14 +500,6 @@ const Onboarding = () => {
                 .peer:focus ~ .nautilus-label,
                 .peer:not(:placeholder-shown) ~ .nautilus-label {
                     background: var(--bg-primary);
-                }
-                .nautilus-subject-selected {
-                    background: rgba(59, 80, 125, 0.48);
-                    border-color: #E7E2CE;
-                }
-                [data-theme="light"] .nautilus-subject-selected {
-                    background: rgba(231, 226, 206, 0.85);
-                    border-color: #112250;
                 }
             `}</style>
         </div>

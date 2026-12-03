@@ -1,15 +1,33 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-    Anchor, User, Lock, Mail, ChevronRight, ArrowLeft,
-    Info, AlertCircle, Loader2, Sun, Moon
+    Anchor,
+    User,
+    Lock,
+    Mail,
+    KeyRound,
+    ChevronRight,
+    ArrowLeft,
+    Info,
+    AlertCircle,
+    Loader2,
+    Sun,
+    Moon,
 } from 'lucide-react';
-import nautilusApi from '../../api/nautilusApi';
+import nautilusApi, { extractApiError } from '../../api/nautilusApi';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 
-const FloatingInput = ({ label, name, type = 'text', icon: Icon, value, onChange, required = false }) => (
-    <div className="relative mb-5">
+const FloatingInput = ({
+    label,
+    name,
+    type = 'text',
+    icon: Icon,
+    value,
+    onChange,
+    required = false,
+}) => (
+    <div className="relative mb-4">
         <div className="absolute left-4 top-1/2 -translate-y-1/2 theme-text-secondary transition-colors z-10 pointer-events-none">
             {Icon && <Icon size={18} />}
         </div>
@@ -20,9 +38,9 @@ const FloatingInput = ({ label, name, type = 'text', icon: Icon, value, onChange
             onChange={onChange}
             placeholder=" "
             required={required}
-            className="nautilus-input peer w-full pl-12 pr-4 py-4 rounded-2xl outline-none font-semibold text-sm placeholder-transparent"
+            className="nautilus-input peer w-full pl-12 pr-4 py-3.5 rounded-2xl outline-none font-semibold text-sm placeholder-transparent"
         />
-        <label className="nautilus-label absolute left-11 top-4 theme-text-secondary font-semibold transition-all pointer-events-none px-2 rounded-md peer-focus:-top-2.5 peer-focus:left-3 peer-focus:text-[10px] peer-focus:theme-text-accent peer-[:not(:placeholder-shown)]:-top-2.5 peer-[:not(:placeholder-shown)]:left-3 peer-[:not(:placeholder-shown)]:text-[10px] peer-[:not(:placeholder-shown)]:theme-text-accent uppercase tracking-widest">
+        <label className="nautilus-label absolute left-11 top-3.5 theme-text-secondary font-semibold transition-all pointer-events-none px-2 rounded-md peer-focus:-top-2.5 peer-focus:left-3 peer-focus:text-[10px] peer-focus:theme-text-accent peer-[:not(:placeholder-shown)]:-top-2.5 peer-[:not(:placeholder-shown)]:left-3 peer-[:not(:placeholder-shown)]:text-[10px] peer-[:not(:placeholder-shown)]:theme-text-accent uppercase tracking-widest">
             {label}
         </label>
     </div>
@@ -41,8 +59,9 @@ const AuthContainer = () => {
     const [error, setError] = useState('');
     const [formData, setFormData] = useState({
         studentCode: '',
+        verificationCode: '',
         password: '',
-        email: ''
+        email: '',
     });
 
     const handleChange = (e) => {
@@ -71,6 +90,7 @@ const AuthContainer = () => {
         setError('');
 
         const cleanCode = formData.studentCode.trim().toUpperCase();
+
         try {
             if (showLoginContent) {
                 const { data } = await nautilusApi.post('/auth/login', {
@@ -82,32 +102,60 @@ const AuthContainer = () => {
                 const role = String(loggedUser?.role || '').toUpperCase();
                 navigate(role === 'ADMIN' ? '/app/admin-panel' : '/app');
             } else {
+                const cleanVerificationCode = formData.verificationCode.trim();
+                const cleanEmail = formData.email.trim().toLowerCase();
+
+                if (!cleanVerificationCode) {
+                    setError('Debes ingresar el código de verificación emitido por Control de Estudios.');
+                    return;
+                }
+
                 if (!/^[A-Z]{3,6}-\d{6,10}$/.test(cleanCode)) {
-                    setError('Formato de código estudiantil incorrecto');
+                    setError('Formato de código estudiantil incorrecto (ej. INGINF-12345678).');
                     return;
                 }
 
                 if (formData.password.length < 6) {
-                    setError('La contraseña debe tener al menos 6 caracteres');
+                    setError('La contraseña debe tener al menos 6 caracteres.');
                     return;
                 }
 
-                const careerCode = cleanCode.split('-')[0];
-                const { data: catalog } = await nautilusApi.get(`/careers/${careerCode}/catalog`);
+                // Verificar que el voucher exista y esté disponible (GET /onboarding/verify/:code)
+                const { data: voucherInfo } = await nautilusApi.get(
+                    `/onboarding/verify/${encodeURIComponent(cleanVerificationCode)}`
+                );
+
+                if (!voucherInfo?.valid || voucherInfo?.status === 'USED') {
+                    setError('Este código de verificación ya fue utilizado por otro registro.');
+                    return;
+                }
+
+                const careerPrefix = cleanCode.split('-')[0];
+                if (voucherInfo?.career?.code && careerPrefix !== voucherInfo.career.code) {
+                    setError(
+                        `El código estudiantil debe iniciar con "${voucherInfo.career.code}-" según tu comprobante de ${voucherInfo.career.name}.`
+                    );
+                    return;
+                }
+
                 navigate('/onboarding', {
                     state: {
                         credentials: {
                             studentCode: cleanCode,
-                            email: formData.email.trim(),
+                            verificationCode: cleanVerificationCode,
+                            email: cleanEmail,
                             password: formData.password,
                         },
-                        catalog,
+                        voucherInfo,
                     },
                 });
             }
         } catch (err) {
-            const backendMsg = err.response?.data?.message;
-            setError(Array.isArray(backendMsg) ? backendMsg[0] : backendMsg || 'Error al conectar con el servidor');
+            if (!showLoginContent && err?.response?.status === 404) {
+                setError('Código de verificación no encontrado. Revisa el comprobante emitido por Control de Estudios.');
+            } else {
+                setError(extractApiError(err, 'Error al conectar con el servidor.'));
+            }
         } finally {
             setIsLoading(false);
         }
@@ -115,7 +163,6 @@ const AuthContainer = () => {
 
     return (
         <div className="min-h-screen w-full bg-atmosphere flex flex-col justify-between p-6 md:p-10 relative overflow-hidden select-none">
-
             {/* Barra Superior con Botón Volver y Selector de Tema */}
             <header className="relative z-30 w-full max-w-5xl mx-auto flex items-center justify-between">
                 <button
@@ -141,8 +188,7 @@ const AuthContainer = () => {
 
             {/* Contenedor Principal Glassmorphic */}
             <main className="relative z-10 my-auto w-full max-w-[980px] mx-auto py-4">
-                <div className="w-full min-h-[600px] md:h-[580px] glass-panel rounded-[2.5rem] overflow-hidden flex flex-col md:flex-row relative">
-
+                <div className="w-full min-h-[620px] glass-panel rounded-[2.5rem] overflow-hidden flex flex-col md:flex-row relative">
                     {/* Panel Lateral Deslizante */}
                     <div
                         className={`hidden md:flex w-2/5 nautilus-side-panel p-12 flex-col justify-between relative transition-all duration-700 ease-in-out z-20 ${
@@ -168,7 +214,7 @@ const AuthContainer = () => {
                             <p className="theme-text-secondary text-sm font-normal leading-relaxed">
                                 {isLogin
                                     ? 'Ingresa tus credenciales y sube a bordo.'
-                                    : 'Crea tu cuenta y registra tu progreso academico.'}
+                                    : 'Valida tu comprobante de Control de Estudios para activar tu cuenta y cargar tu récord automáticamente.'}
                             </p>
 
                             <button
@@ -196,9 +242,6 @@ const AuthContainer = () => {
                             {showLoginContent ? (
                                 <form onSubmit={handleAction} className="my-auto space-y-2">
                                     <div className="mb-8 text-center md:text-left">
-                                        <p className="text-[11px] uppercase tracking-[0.22em] theme-text-secondary mb-1">
-
-                                        </p>
                                         <h1 className="text-3xl sm:text-4xl font-semibold theme-text-primary tracking-tight">
                                             Iniciar Sesión
                                         </h1>
@@ -227,7 +270,7 @@ const AuthContainer = () => {
                                             type="button"
                                             onMouseEnter={() => setShowPassInfo(true)}
                                             onMouseLeave={() => setShowPassInfo(false)}
-                                            className="absolute right-4 top-4 theme-text-secondary hover:opacity-100 opacity-70 transition-opacity z-10 cursor-pointer"
+                                            className="absolute right-4 top-3.5 theme-text-secondary hover:opacity-100 opacity-70 transition-opacity z-10 cursor-pointer"
                                         >
                                             <Info size={18} />
                                         </button>
@@ -235,11 +278,12 @@ const AuthContainer = () => {
                                         {showPassInfo && (
                                             <div className="absolute right-0 bottom-full mb-2 w-64 glass-panel p-4 rounded-2xl z-50 text-left">
                                                 <p className="font-semibold text-xs theme-text-primary mb-1.5 flex items-center gap-1.5">
-                                                    <AlertCircle size={13} className="theme-text-accent" /> REQUISITOS:
+                                                    <AlertCircle size={13} className="theme-text-accent" />{' '}
+                                                    REQUISITOS:
                                                 </p>
                                                 <ul className="space-y-1 theme-text-secondary text-[11px] font-normal">
                                                     <li>• Mínimo 6 caracteres</li>
-                                                    <li>• Formato: CARRERA-CÉDULA</li>
+                                                    <li>• Estudiantes: CARRERA-CÉDULA</li>
                                                     <li>• Docentes: PROF-CÉDULA</li>
                                                 </ul>
                                             </div>
@@ -280,7 +324,9 @@ const AuthContainer = () => {
                                     </button>
 
                                     <div className="md:hidden pt-6 text-center border-t border-current/10 mt-6">
-                                        <p className="text-xs theme-text-secondary mb-2">¿No tienes una cuenta aún?</p>
+                                        <p className="text-xs theme-text-secondary mb-2">
+                                            ¿No tienes una cuenta aún?
+                                        </p>
                                         <button
                                             type="button"
                                             onClick={toggleAuthMode}
@@ -292,10 +338,10 @@ const AuthContainer = () => {
                                     </div>
                                 </form>
                             ) : (
-                                <form onSubmit={handleAction} className="my-auto space-y-3">
-                                    <div className="mb-6 text-center md:text-left">
+                                <form onSubmit={handleAction} className="my-auto space-y-2">
+                                    <div className="mb-5 text-center md:text-left">
                                         <p className="text-[11px] uppercase tracking-[0.22em] theme-text-secondary mb-1">
-                                            Paso 1 • Credenciales Estudiantiles
+                                            Paso 1 • Comprobante y Credenciales
                                         </p>
                                         <h1 className="text-3xl sm:text-4xl font-semibold theme-text-primary tracking-tight">
                                             Crear Cuenta
@@ -304,7 +350,15 @@ const AuthContainer = () => {
 
                                     <div>
                                         <FloatingInput
-                                            label="Código Estudiante (ID)"
+                                            label="Código de Verificación (Voucher)"
+                                            name="verificationCode"
+                                            icon={KeyRound}
+                                            value={formData.verificationCode}
+                                            onChange={handleChange}
+                                            required
+                                        />
+                                        <FloatingInput
+                                            label="Código Estudiante (CARRERA-CÉDULA)"
                                             name="studentCode"
                                             icon={User}
                                             value={formData.studentCode}
@@ -312,7 +366,7 @@ const AuthContainer = () => {
                                             required
                                         />
                                         <FloatingInput
-                                            label="Correo Electrónico"
+                                            label="Correo Electrónico del Voucher"
                                             name="email"
                                             type="email"
                                             icon={Mail}
@@ -321,7 +375,7 @@ const AuthContainer = () => {
                                             required
                                         />
                                         <FloatingInput
-                                            label="Establecer Contraseña"
+                                            label="Establecer Contraseña (mín. 6)"
                                             name="password"
                                             type="password"
                                             icon={Lock}
@@ -345,18 +399,20 @@ const AuthContainer = () => {
                                     >
                                         {isLoading ? (
                                             <>
-                                                <Loader2 size={20} className="animate-spin" /> Procesando...
+                                                <Loader2 size={20} className="animate-spin" /> Validando...
                                             </>
                                         ) : (
                                             <>
-                                                <span>Continuar Registro</span>
+                                                <span>Validar y Continuar</span>
                                                 <ChevronRight size={18} />
                                             </>
                                         )}
                                     </button>
 
-                                    <div className="md:hidden pt-6 text-center border-t border-current/10 mt-6">
-                                        <p className="text-xs theme-text-secondary mb-2">¿Ya estás registrado en Nautilus?</p>
+                                    <div className="md:hidden pt-5 text-center border-t border-current/10 mt-5">
+                                        <p className="text-xs theme-text-secondary mb-2">
+                                            ¿Ya estás registrado en Nautilus?
+                                        </p>
                                         <button
                                             type="button"
                                             onClick={toggleAuthMode}
@@ -370,7 +426,6 @@ const AuthContainer = () => {
                             )}
                         </div>
                     </div>
-
                 </div>
             </main>
 

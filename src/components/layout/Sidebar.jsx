@@ -31,6 +31,7 @@ const MENU_BY_ROLE = {
     ],
     TEACHER: [
         { id: '/app', icon: User, label: 'Mi Tablero', badge: 'Docente' },
+        { id: '/app/horario', icon: Calendar, label: 'Mi Horario' },
         { id: '/app/aula-virtual', icon: MessageSquare, label: 'Aula Virtual' },
         { id: '/app/noticias', icon: Newspaper, label: 'Noticias' },
     ],

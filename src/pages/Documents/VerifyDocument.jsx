@@ -35,6 +35,10 @@ const DOCUMENT_TYPE_LABELS = {
         title: 'Constancia de Calificaciones',
         formCode: 'UPE-011',
     },
+    SCHEDULE_EXPORT: {
+        title: 'Horario Oficial de Clases',
+        formCode: 'UMC-HOR',
+    },
 };
 
 const formatDateTime = (isoString) => {
@@ -59,7 +63,7 @@ const VerifyDocument = () => {
     const [inputCode, setInputCode] = useState(urlCode || '');
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState(null);
-    const [errorState, setErrorState] = useState(null); // { notFound: boolean, message: string }
+    const [errorState, setErrorState] = useState(null);
     const [copied, setCopied] = useState(false);
 
     const verifyCode = useCallback(async (rawCode) => {
@@ -136,11 +140,12 @@ const VerifyDocument = () => {
             : '/app/documentos'
         : '/';
 
-    const docMeta =
-        DOCUMENT_TYPE_LABELS[String(result?.type || '').toUpperCase()] || {
-            title: result?.type || 'Documento Oficial',
-            formCode: 'UMC',
-        };
+    const normalizedDocType = String(result?.type || '').toUpperCase();
+    const isScheduleExport = normalizedDocType === 'SCHEDULE_EXPORT';
+    const docMeta = DOCUMENT_TYPE_LABELS[normalizedDocType] || {
+        title: result?.type || 'Documento Oficial',
+        formCode: 'UMC',
+    };
 
     return (
         <div className="min-h-screen w-full bg-atmosphere flex flex-col items-center justify-center p-4 md:p-8 relative">
@@ -183,7 +188,7 @@ const VerifyDocument = () => {
                             Verificación de Documentos
                         </h1>
                         <p className="text-xs sm:text-sm theme-text-secondary font-normal mt-1 max-w-md mx-auto">
-                            Introduce el código UUID impreso en el pie de página de cualquier constancia para validar su autenticidad oficial.
+                            Introduce el código impreso en el pie de página o código QR de cualquier constancia u horario oficial para validar su autenticidad.
                         </p>
                     </div>
                 </div>
@@ -198,7 +203,7 @@ const VerifyDocument = () => {
                         <input
                             type="text"
                             required
-                            placeholder="Ej: 9c8b7a6d-5e4f-4321-a123-456789abcdef"
+                            placeholder="Ej: cm4x8a9b00001..."
                             className="nautilus-input w-full pl-11 pr-4 py-3.5 rounded-2xl text-xs outline-none font-mono"
                             value={inputCode}
                             onChange={(e) => setInputCode(e.target.value)}
@@ -272,7 +277,7 @@ const VerifyDocument = () => {
                             <div className="apple-card p-4 rounded-2xl space-y-1">
                                 <p className="text-[10px] uppercase tracking-widest theme-text-secondary flex items-center gap-1.5">
                                     <UserIcon size={12} className="theme-text-accent" />
-                                    Estudiante Titular
+                                    {isScheduleExport ? 'Emitido Por' : 'Estudiante Titular'}
                                 </p>
                                 <p className="font-semibold theme-text-primary text-sm">
                                     {result.student?.fullName}
@@ -285,10 +290,13 @@ const VerifyDocument = () => {
                             <div className="apple-card p-4 rounded-2xl space-y-1">
                                 <p className="text-[10px] uppercase tracking-widest theme-text-secondary flex items-center gap-1.5">
                                     <GraduationCap size={12} className="theme-text-accent" />
-                                    Carrera
+                                    {isScheduleExport ? 'Dependencia' : 'Carrera'}
                                 </p>
                                 <p className="font-semibold theme-text-primary text-sm">
-                                    {result.student?.career?.name || 'No especificada'}
+                                    {result.student?.career?.name ||
+                                        (isScheduleExport
+                                            ? 'Planificación Académica / Control de Estudios'
+                                            : 'No especificada')}
                                 </p>
                                 {result.student?.career?.code && (
                                     <p className="theme-text-accent font-semibold uppercase text-[11px]">
@@ -321,7 +329,7 @@ const VerifyDocument = () => {
                         <div className="glass-pill px-4 py-3 rounded-2xl flex items-center justify-between gap-2 text-[11px]">
                             <span className="theme-text-secondary uppercase tracking-wider flex items-center gap-1.5 shrink-0">
                                 <FileText size={13} className="theme-text-accent" />
-                                Código UUID:
+                                Código de Verificación:
                             </span>
                             <span className="font-mono theme-text-primary truncate">
                                 {result.verificationCode}
@@ -347,19 +355,6 @@ const VerifyDocument = () => {
                     </div>
                 )}
             </div>
-
-            <style>{`
-                .nautilus-input {
-                    background: var(--glass-card-bg);
-                    border: 1px solid var(--glass-border);
-                    color: var(--text-primary);
-                    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-                }
-                .nautilus-input:focus {
-                    background: var(--glass-panel-bg);
-                    border-color: var(--glass-border-hover);
-                }
-            `}</style>
         </div>
     );
 };
