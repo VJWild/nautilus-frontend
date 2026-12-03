@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, Search, Sun, Moon } from 'lucide-react';
+import { Menu, Sun, Moon } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 
@@ -18,14 +18,7 @@ const Topbar = ({ isSidebarOpen, setIsSidebarOpen }) => {
                     <Menu size={20} className="theme-text-primary" />
                 </button>
 
-                <div className="hidden md:flex items-center relative">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 theme-text-secondary" size={16} />
-                    <input
-                        type="text"
-                        placeholder="Buscar asignatura..."
-                        className="nautilus-input pl-10 pr-4 py-2.5 rounded-xl text-xs outline-none w-64"
-                    />
-                </div>
+
             </div>
 
             <div className="flex items-center gap-2.5 md:gap-4">
