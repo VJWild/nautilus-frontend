@@ -1,11 +1,13 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Anchor, ChevronRight, Sun, Moon } from 'lucide-react';
+import { ChevronRight, Sun, Moon } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 
 const Welcome = () => {
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
+
+    const logoSrc = theme === 'light' ? '/logoazul.webp' : '/logoivory.webp';
 
     return (
         <div className="min-h-screen w-full bg-atmosphere flex flex-col justify-between relative overflow-hidden p-6 md:p-10 select-none">
@@ -35,17 +37,16 @@ const Welcome = () => {
 
             {/* Centro Minimalista en Panel Glassmorphic */}
             <main className="relative z-10 my-auto w-full max-w-xl mx-auto">
-                <div className="glass-panel rounded-[2.5rem] px-8 py-14 sm:px-14 sm:py-16 text-center space-y-9">
+                <div className="glass-panel rounded-[2.5rem] px-8 py-12 sm:px-14 sm:py-14 text-center space-y-7">
 
-                    {/* Insignia Central con Hover Apple */}
+                    {/* Logo Oficial Principal (sin recuadro y estático para máxima nitidez) */}
                     <div className="flex justify-center">
-                        <div className="apple-card w-20 h-20 rounded-[1.75rem] flex items-center justify-center group">
-                            <Anchor
-                                size={38}
-                                strokeWidth={2.2}
-                                className="theme-text-accent transition-transform duration-500 ease-out group-hover:scale-110"
-                            />
-                        </div>
+                        <img
+                            src={logoSrc}
+                            alt="Logo oficial Nautilus UMC"
+                            draggable={false}
+                            className="nautilus-logo w-32 h-32 sm:w-40 sm:h-40 object-contain pointer-events-none"
+                        />
                     </div>
 
                     {/* Título NAUTILUS con Acabado Editorial */}
@@ -90,8 +91,14 @@ const Welcome = () => {
                 </p>
             </footer>
 
-            {/* Degradado tipográfico adaptable al Modo Claro / Oscuro */}
+            {/* Degradado tipográfico y sombra de logo adaptables al Modo Claro / Oscuro */}
             <style>{`
+                .nautilus-logo {
+                    filter: drop-shadow(0 12px 28px rgba(8, 16, 38, 0.45));
+                }
+                [data-theme="light"] .nautilus-logo {
+                    filter: drop-shadow(0 10px 22px rgba(17, 34, 80, 0.18));
+                }
                 .nautilus-title {
                     background: linear-gradient(135deg, #F5F4F0 0%, #E7E2CE 55%, #BEB7A7 100%);
                     -webkit-background-clip: text;
