@@ -2,7 +2,6 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
     Target,
-    Anchor,
     Award,
     Sparkles,
     Calendar,
@@ -22,6 +21,7 @@ import {
 } from 'lucide-react';
 import nautilusApi, { resolveMediaUrl } from '../../api/nautilusApi';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { usePensum } from '../../context/PensumContext';
 
 const timeToMinutes = (hhmm = '08:00') => {
@@ -118,6 +118,7 @@ const NewsWidget = ({ latestNews, loadingNews, onOpenArticle }) => (
 
 const Dashboard = () => {
     const { user, loadingAuth } = useAuth();
+    const { theme } = useTheme();
     const {
         ucAprobadas,
         materiasAprobadas,
@@ -130,6 +131,7 @@ const Dashboard = () => {
     } = usePensum();
 
     const navigate = useNavigate();
+    const logoSrc = theme === 'light' ? '/logoazul.webp' : '/logoivory.webp';
 
     // Últimas 3 noticias publicadas (GET /news?page=1&limit=3)
     const [latestNews, setLatestNews] = useState([]);
@@ -266,7 +268,13 @@ const Dashboard = () => {
                 {/* Banner Docente */}
                 <div className="glass-panel rounded-[2.25rem] p-6 md:p-9 relative overflow-hidden">
                     <div className="absolute right-4 -bottom-8 opacity-10 pointer-events-none">
-                        <Anchor size={210} />
+                        <img
+                            src={logoSrc}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            className="w-52 h-52 object-contain pointer-events-none"
+                        />
                     </div>
                     <div className="relative z-10 space-y-3">
                         <span className="text-[10px] uppercase tracking-[0.25em] theme-text-secondary block">
@@ -319,7 +327,7 @@ const Dashboard = () => {
                     </div>
 
                     <div className="apple-card p-6 rounded-[2rem] flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-2xl glass-pill flex items-center justify-center text-amber-300 shrink-0">
+                        <div className="w-12 h-12 rounded-2xl glass-pill flex items-center justify-center nautilus-gold-text shrink-0">
                             <ClipboardList size={22} />
                         </div>
                         <div>
@@ -413,6 +421,15 @@ const Dashboard = () => {
                     loadingNews={loadingNews}
                     onOpenArticle={(id) => navigate(`/app/noticias/${id}`)}
                 />
+
+                <style>{`
+                    .nautilus-gold-text {
+                        color: #fcd34d;
+                    }
+                    [data-theme="light"] .nautilus-gold-text {
+                        color: #9a5b06;
+                    }
+                `}</style>
             </div>
         );
     }
@@ -459,11 +476,17 @@ const Dashboard = () => {
                     esGraduado ? 'nautilus-gold-banner' : ''
                 }`}
             >
-                <div className="absolute right-4 -bottom-8 opacity-10 transform group-hover:scale-105 transition-transform duration-700 pointer-events-none">
+                <div className="absolute right-4 -bottom-8 opacity-10 pointer-events-none">
                     {esGraduado ? (
-                        <GraduationCap size={210} className="text-amber-400" />
+                        <GraduationCap size={210} className="nautilus-gold-text" />
                     ) : (
-                        <Anchor size={210} />
+                        <img
+                            src={logoSrc}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            className="w-52 h-52 object-contain pointer-events-none"
+                        />
                     )}
                 </div>
 
@@ -471,7 +494,7 @@ const Dashboard = () => {
                     <div className="flex flex-wrap items-center gap-2.5">
                         <span
                             className={`text-[10px] uppercase tracking-[0.25em] ${
-                                esGraduado ? 'text-amber-400 font-bold' : 'theme-text-secondary'
+                                esGraduado ? 'nautilus-gold-text font-bold' : 'theme-text-secondary'
                             }`}
                         >
                             {esGraduado
@@ -495,7 +518,7 @@ const Dashboard = () => {
                         <span
                             className={`px-3.5 py-1 rounded-full text-xs tracking-wider border ${
                                 esGraduado
-                                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                                    ? 'nautilus-gold-badge font-semibold'
                                     : 'glass-pill theme-text-accent'
                             }`}
                         >
@@ -504,7 +527,7 @@ const Dashboard = () => {
                         <span className="text-sm theme-text-secondary">
                             {user.careerName}
                             {user.mentionName && (
-                                <strong className={esGraduado ? 'text-amber-400' : 'theme-text-primary'}>
+                                <strong className={esGraduado ? 'nautilus-gold-text' : 'theme-text-primary'}>
                                     {' '}
                                     • {user.mentionName}
                                 </strong>
@@ -517,7 +540,7 @@ const Dashboard = () => {
             {/* 2. Tarjeta de Resumen de Progreso */}
             <div
                 className={`glass-panel rounded-[2.25rem] p-6 md:p-8 space-y-6 transition-all duration-700 ${
-                    esGraduado ? 'border-amber-400/40' : ''
+                    esGraduado ? 'nautilus-gold-card' : ''
                 }`}
             >
                 <div className="flex justify-between items-end">
@@ -527,7 +550,7 @@ const Dashboard = () => {
                         </span>
                         <h3 className="text-lg md:text-xl font-semibold theme-text-primary flex items-center gap-2.5">
                             <Target
-                                className={esGraduado ? 'text-amber-400' : 'text-emerald-400'}
+                                className={esGraduado ? 'nautilus-gold-text' : 'text-emerald-400'}
                                 size={20}
                             />
                             <span>Resumen de Progreso</span>
@@ -536,9 +559,7 @@ const Dashboard = () => {
 
                     <span
                         className={`text-3xl md:text-4xl font-semibold ${
-                            esGraduado
-                                ? 'text-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.35)]'
-                                : 'text-emerald-400'
+                            esGraduado ? 'nautilus-gold-percent' : 'text-emerald-400'
                         }`}
                     >
                         {porcentajeProgreso}%
@@ -559,14 +580,14 @@ const Dashboard = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                     <div
                         className={`apple-card p-5 rounded-2xl ${
-                            esGraduado ? 'border-amber-400/35 bg-amber-500/5' : ''
+                            esGraduado ? 'nautilus-gold-metric' : ''
                         }`}
                     >
                         <p className="text-[11px] theme-text-secondary uppercase tracking-[0.16em] mb-1">
                             Unidades de Crédito Aprobadas
                         </p>
                         <p className="text-2xl md:text-3xl font-semibold theme-text-primary">
-                            <span className={esGraduado ? 'text-amber-400' : ''}>{ucAprobadas}</span>{' '}
+                            <span className={esGraduado ? 'nautilus-gold-text' : ''}>{ucAprobadas}</span>{' '}
                             <span className="text-sm font-normal theme-text-secondary">
                                 / {TOTAL_UC_CARRERA} UC
                             </span>
@@ -575,14 +596,14 @@ const Dashboard = () => {
 
                     <div
                         className={`apple-card p-5 rounded-2xl ${
-                            esGraduado ? 'border-amber-400/35 bg-amber-500/5' : ''
+                            esGraduado ? 'nautilus-gold-metric' : ''
                         }`}
                     >
                         <p className="text-[11px] theme-text-secondary uppercase tracking-[0.16em] mb-1">
                             Materias Aprobadas
                         </p>
                         <p className="text-2xl md:text-3xl font-semibold theme-text-primary">
-                            <span className={esGraduado ? 'text-amber-400' : ''}>
+                            <span className={esGraduado ? 'nautilus-gold-text' : ''}>
                                 {materiasCompletadas}
                             </span>{' '}
                             <span className="text-sm font-normal theme-text-secondary">
@@ -595,16 +616,12 @@ const Dashboard = () => {
                 {/* Mensaje Motivacional */}
                 <div
                     className={`p-4 rounded-2xl flex items-center gap-3.5 border transition-all duration-700 ${
-                        esGraduado
-                            ? 'bg-amber-500/15 border-amber-400/50 shadow-[0_0_25px_rgba(245,158,11,0.15)]'
-                            : 'glass-pill'
+                        esGraduado ? 'nautilus-gold-callout' : 'glass-pill'
                     }`}
                 >
                     <div
                         className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                            esGraduado
-                                ? 'bg-amber-400 text-[#112250] shadow-md'
-                                : 'apple-card text-emerald-400'
+                            esGraduado ? 'nautilus-gold-icon shadow-md' : 'apple-card text-emerald-400'
                         }`}
                     >
                         {esGraduado || esCasiGraduado ? <Award size={20} /> : <Sparkles size={20} />}
@@ -762,13 +779,81 @@ const Dashboard = () => {
                     background: linear-gradient(90deg, #3B507D 0%, #059669 55%, #34d399 100%);
                     box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
                 }
-                .nautilus-progress-gold {
-                    background: linear-gradient(90deg, #d97706 0%, #fbbf24 55%, #fef08a 100%);
-                    box-shadow: 0 0 18px rgba(251, 191, 36, 0.5);
+
+                /* Sistema Dorado — Modo Oscuro (Azul Marino) */
+                .nautilus-gold-text {
+                    color: #fbbf24;
+                }
+                .nautilus-gold-percent {
+                    color: #fbbf24;
+                    filter: drop-shadow(0 0 12px rgba(251, 191, 36, 0.35));
+                }
+                .nautilus-gold-badge {
+                    background: rgba(245, 158, 11, 0.2);
+                    border-color: rgba(251, 191, 36, 0.6);
+                    color: #fcd34d;
                 }
                 .nautilus-gold-banner {
                     border-color: rgba(251, 191, 36, 0.45);
                     box-shadow: 0 24px 48px -12px rgba(217, 119, 6, 0.2), inset 0 1px 1px 0 rgba(254, 240, 138, 0.35);
+                }
+                .nautilus-gold-card {
+                    border-color: rgba(251, 191, 36, 0.4);
+                }
+                .nautilus-gold-metric {
+                    border-color: rgba(251, 191, 36, 0.35);
+                    background: rgba(245, 158, 11, 0.05);
+                }
+                .nautilus-gold-callout {
+                    background: rgba(245, 158, 11, 0.15);
+                    border-color: rgba(251, 191, 36, 0.5);
+                    box-shadow: 0 0 25px rgba(245, 158, 11, 0.15);
+                }
+                .nautilus-gold-icon {
+                    background: #fbbf24;
+                    color: #112250;
+                }
+                .nautilus-progress-gold {
+                    background: linear-gradient(90deg, #d97706 0%, #fbbf24 55%, #fef08a 100%);
+                    box-shadow: 0 0 18px rgba(251, 191, 36, 0.5);
+                }
+
+                /* Sistema Dorado — Modo Claro (Oro Bronceado de Alto Contraste) */
+                [data-theme="light"] .nautilus-gold-text {
+                    color: #9a5b06;
+                }
+                [data-theme="light"] .nautilus-gold-percent {
+                    color: #9a5b06;
+                    filter: drop-shadow(0 2px 8px rgba(154, 91, 6, 0.2));
+                }
+                [data-theme="light"] .nautilus-gold-badge {
+                    background: rgba(180, 83, 9, 0.12);
+                    border-color: rgba(154, 91, 6, 0.45);
+                    color: #78350f;
+                }
+                [data-theme="light"] .nautilus-gold-banner {
+                    border-color: rgba(180, 83, 9, 0.45);
+                    box-shadow: 0 20px 40px -14px rgba(154, 91, 6, 0.18), inset 0 1px 1px 0 rgba(255, 255, 255, 0.7);
+                }
+                [data-theme="light"] .nautilus-gold-card {
+                    border-color: rgba(180, 83, 9, 0.4);
+                }
+                [data-theme="light"] .nautilus-gold-metric {
+                    border-color: rgba(180, 83, 9, 0.35);
+                    background: rgba(180, 83, 9, 0.08);
+                }
+                [data-theme="light"] .nautilus-gold-callout {
+                    background: rgba(180, 83, 9, 0.1);
+                    border-color: rgba(154, 91, 6, 0.4);
+                    box-shadow: 0 10px 24px -10px rgba(154, 91, 6, 0.16);
+                }
+                [data-theme="light"] .nautilus-gold-icon {
+                    background: linear-gradient(135deg, #b45309 0%, #9a5b06 100%);
+                    color: #F5F4F0;
+                }
+                [data-theme="light"] .nautilus-progress-gold {
+                    background: linear-gradient(90deg, #92400e 0%, #b45309 50%, #d97706 100%);
+                    box-shadow: 0 0 14px rgba(180, 83, 9, 0.32);
                 }
             `}</style>
         </div>

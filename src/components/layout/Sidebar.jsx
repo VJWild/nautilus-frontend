@@ -8,11 +8,11 @@ import {
     FileText,
     FileCheck2,
     Newspaper,
-    Anchor,
     Power,
     ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 
 const MENU_BY_ROLE = {
     STUDENT: [
@@ -41,6 +41,9 @@ const Sidebar = ({ isSidebarOpen }) => {
     const location = useLocation();
     const navigate = useNavigate();
     const { logout, user } = useAuth();
+    const { theme } = useTheme();
+
+    const logoSrc = theme === 'light' ? '/logoazul.webp' : '/logoivory.webp';
 
     const handleLogout = () => {
         if (logout) logout();
@@ -52,24 +55,27 @@ const Sidebar = ({ isSidebarOpen }) => {
 
     return (
         <aside
-            className={`h-screen glass-panel border-r border-current/10 transition-all duration-500 ease-in-out flex flex-col z-50 fixed lg:sticky top-0 left-0 select-none ${
+            className={`h-[100dvh] max-h-[100dvh] glass-panel border-r border-current/10 transition-all duration-500 ease-in-out flex flex-col z-50 fixed inset-y-0 left-0 lg:sticky lg:top-0 select-none ${
                 isSidebarOpen
-                    ? 'w-64 translate-x-0'
+                    ? 'w-[min(16rem,82vw)] translate-x-0'
                     : '-translate-x-full lg:translate-x-0 lg:w-20'
             }`}
         >
-            {/* Encabezado con Logo */}
-            <div className="h-20 flex items-center justify-center px-4 border-b border-current/10 shrink-0">
+            {/* Encabezado con Logo Oficial */}
+            <div className="h-16 sm:h-20 flex items-center justify-center px-4 border-b border-current/10 shrink-0">
                 <div
                     className={`flex items-center w-full ${
-                        isSidebarOpen ? 'gap-3.5 px-2' : 'justify-center'
+                        isSidebarOpen ? 'gap-3 px-1' : 'justify-center'
                     }`}
                 >
-                    <div className="apple-card w-12 h-12 rounded-2xl flex items-center justify-center shrink-0">
-                        <Anchor size={21} className="theme-text-accent" />
-                    </div>
+                    <img
+                        src={logoSrc}
+                        alt="Logo oficial Nautilus UMC"
+                        draggable={false}
+                        className="w-10 h-10 sm:w-11 sm:h-11 object-contain shrink-0 pointer-events-none"
+                    />
                     {isSidebarOpen && (
-                        <span className="text-lg font-semibold tracking-[0.18em] uppercase theme-text-primary truncate">
+                        <span className="text-base sm:text-lg font-semibold tracking-[0.18em] uppercase theme-text-primary truncate">
                             NAUTILUS
                         </span>
                     )}
@@ -77,22 +83,22 @@ const Sidebar = ({ isSidebarOpen }) => {
             </div>
 
             {/* Navegación Principal */}
-            <nav className="flex-1 py-6 px-3 space-y-2.5 overflow-y-auto custom-scrollbar overflow-x-hidden flex flex-col items-center">
+            <nav className="flex-1 min-h-0 py-4 sm:py-6 px-3 space-y-2 sm:space-y-2.5 overflow-y-auto custom-scrollbar overflow-x-hidden flex flex-col items-center">
                 {navItems.map((item) => {
                     const isActive =
                         item.id === '/app'
                             ? location.pathname === '/app'
                             : location.pathname === item.id ||
-                              location.pathname.startsWith(`${item.id}/`);
+                            location.pathname.startsWith(`${item.id}/`);
 
                     return (
                         <Link
                             key={item.id}
                             to={item.id}
                             title={!isSidebarOpen ? item.label : undefined}
-                            className={`flex items-center rounded-2xl transition-all duration-300 group relative ${
+                            className={`flex items-center rounded-2xl transition-all duration-300 group relative shrink-0 ${
                                 isSidebarOpen
-                                    ? 'w-full px-4 py-3.5 gap-3.5 justify-start'
+                                    ? 'w-full px-4 py-3 sm:py-3.5 gap-3.5 justify-start'
                                     : 'w-12 h-12 justify-center p-0'
                             } ${
                                 isActive
@@ -122,7 +128,7 @@ const Sidebar = ({ isSidebarOpen }) => {
             </nav>
 
             {/* Botón de Cierre de Sesión */}
-            <div className="p-4 border-t border-current/10 flex justify-center shrink-0">
+            <div className="p-3 sm:p-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-current/10 flex justify-center shrink-0">
                 <button
                     onClick={handleLogout}
                     title="Cerrar Sesión"

@@ -14,7 +14,7 @@ const Layout = () => {
     }, [location.pathname]);
 
     return (
-        <div className="flex min-h-screen w-full bg-atmosphere overflow-hidden relative select-none">
+        <div className="flex min-h-[100dvh] h-[100dvh] w-full bg-atmosphere overflow-hidden relative select-none">
             {/* Overlay móvil */}
             {isSidebarOpen && (
                 <div
@@ -25,7 +25,7 @@ const Layout = () => {
 
             <Sidebar isSidebarOpen={isSidebarOpen} />
 
-            <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 relative z-10">
+            <div className="flex-1 flex flex-col h-[100dvh] overflow-hidden min-w-0 relative z-10">
                 <Topbar isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} />
 
                 <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 relative custom-scrollbar">

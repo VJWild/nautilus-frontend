@@ -1,13 +1,12 @@
 import React from 'react';
-import { Menu, Search, Bell, Sun, Moon, ShieldCheck } from 'lucide-react';
+import { Menu, Search, Sun, Moon } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 
 const Topbar = ({ isSidebarOpen, setIsSidebarOpen }) => {
-    const {user} = useAuth();
-    const {theme, toggleTheme } = useTheme();
+    const { user } = useAuth();
+    const { theme, toggleTheme } = useTheme();
 
- 
     return (
         <header className="h-20 glass-panel border-b border-current/10 flex justify-between items-center px-4 lg:px-8 z-30 shrink-0 select-none">
             <div className="flex items-center gap-4">
@@ -38,20 +37,10 @@ const Topbar = ({ isSidebarOpen, setIsSidebarOpen }) => {
                     aria-label="Cambiar tema"
                 >
                     {theme === 'dark' ? (
-                        <>
-                            <Sun size={16} className="text-[#E7E2CE] shrink-0" />
-                        </>
+                        <Sun size={16} className="text-[#E7E2CE] shrink-0" />
                     ) : (
-                        <>
-                            <Moon size={16} className="text-[#112250] shrink-0" />
-                        </>
+                        <Moon size={16} className="text-[#112250] shrink-0" />
                     )}
-                </button>
-
-                {/* Notificaciones */}
-                <button className="apple-btn-glass relative w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer">
-                    <Bell size={18} className="theme-text-primary" />
-                    <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-400" />
                 </button>
 
                 {/* Perfil del Estudiante */}
