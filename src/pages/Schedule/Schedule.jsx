@@ -9,6 +9,7 @@ import {
     MapPin,
     X,
     ChevronDown,
+    ChevronUp,
     Image as ImageIcon,
     FileText,
     ExternalLink,
@@ -16,6 +17,7 @@ import {
     Users,
     Loader2,
     Plus,
+    Check,
     LayoutGrid,
     List,
     CheckCircle2,
@@ -33,6 +35,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { normalizeScheduleBlocks } from '../../context/PensumContext';
 
+const ROMANOS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+
 const WEEK_DAYS = [
     { index: 1, label: 'Lunes', short: 'Lun' },
     { index: 2, label: 'Martes', short: 'Mar' },
@@ -42,7 +46,7 @@ const WEEK_DAYS = [
     { index: 6, label: 'Sábado', short: 'Sáb' },
 ];
 
-const HOUR_ROW_HEIGHT = 64; // px por hora en la grilla proporcional
+const HOUR_ROW_HEIGHT = 72; // px por hora para mayor legibilidad en la grilla
 const MAX_MOCKUP_CREDITS = 25;
 
 const timeToMinutes = (hhmm = '08:00') => {
@@ -94,9 +98,13 @@ const Schedule = () => {
     const [mockupSelected, setMockupSelected] = useState({}); // { [subjectId]: formattedSection }
     const [mockupSearch, setMockupSearch] = useState('');
     const [mockupSemesterFilter, setMockupSemesterFilter] = useState('ALL');
+    const [expandedSubjectIds, setExpandedSubjectIds] = useState(() => new Set());
 
     // UI y exportación
-    const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'agenda'
+    const [viewMode, setViewMode] = useState(() =>
+        typeof window !== 'undefined' && window.innerWidth < 768 ? 'agenda' : 'grid'
+    );
+    const [agendaDayFilter, setAgendaDayFilter] = useState('ALL');
     const [selectedEntry, setSelectedEntry] = useState(null);
     const [showExportMenu, setShowExportMenu] = useState(false);
     const [exportBusy, setExportBusy] = useState(''); // '' | 'pdf' | 'preview' | 'png'
@@ -210,7 +218,7 @@ const Schedule = () => {
                     startMin,
                     endMin,
                     durationHours: (endMin - startMin) / 60,
-                    colorHex: sec.colorHex || '#3B82F6',
+                    colorHex: sec.colorHex || '#3B507D',
                 });
             });
         });
@@ -286,7 +294,7 @@ const Schedule = () => {
         };
     }, [activeSections, scheduleBlocksFlat, conflictMessages.length]);
 
-    // Agrupar oferta elegible por asignatura para el panel lateral de Maqueta
+    // Agrupar oferta elegible por asignatura para el panel de Maqueta
     const mockupCatalogGrouped = useMemo(() => {
         const map = new Map();
         availableSections.forEach((sec) => {
@@ -327,6 +335,15 @@ const Schedule = () => {
         return Array.from(set).sort((a, b) => a - b);
     }, [availableSections]);
 
+    // Conteo de bloques por día para la barra de navegación rápida en Agenda
+    const blockCountByDay = useMemo(() => {
+        const map = new Map();
+        scheduleBlocksFlat.forEach((b) => {
+            map.set(b.dayIndex, (map.get(b.dayIndex) || 0) + 1);
+        });
+        return map;
+    }, [scheduleBlocksFlat]);
+
     const handleToggleMockupSection = (sec) => {
         const subjId = sec.subject?.id;
         if (!subjId) return;
@@ -355,6 +372,22 @@ const Schedule = () => {
             }
 
             return { ...prev, [subjId]: sec };
+        });
+    };
+
+    // Clic sobre toda la tarjeta de una materia:
+    // - Si tiene 1 sola sección: la agrega o quita directamente.
+    // - Si tiene varias secciones: despliega/oculta las filas amplias de cada sección.
+    const handleSubjectCardClick = (subject, sections) => {
+        if (sections.length === 1) {
+            handleToggleMockupSection(sections[0]);
+            return;
+        }
+        setExpandedSubjectIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(subject.id)) next.delete(subject.id);
+            else next.add(subject.id);
+            return next;
         });
     };
 
@@ -435,14 +468,26 @@ const Schedule = () => {
 
     const canDownloadOfficialPdf = !mockupMode && officialSections.length > 0;
     const totalGridHeight = displayHours.length * HOUR_ROW_HEIGHT;
+    const mockupCreditPercent = Math.min(
+        100,
+        Math.round((summaryStats.totalCredits / MAX_MOCKUP_CREDITS) * 100)
+    );
+
+    const visibleAgendaDays = WEEK_DAYS.filter((day) => {
+        const count = blockCountByDay.get(day.index) || 0;
+        if (agendaDayFilter !== 'ALL') {
+            return Number(agendaDayFilter) === day.index;
+        }
+        return count > 0;
+    });
 
     return (
         <div className="max-w-7xl mx-auto space-y-6 pb-12 w-full">
-            {/* 1. Cabecera Ejecutiva (z-40 para que el menú desplegable flote por encima de la grilla) */}
-            <div className="glass-panel rounded-[2.25rem] p-6 md:p-8 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 relative z-40">
-                <div>
-                    <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
-                        <span className="glass-pill px-3 py-1 rounded-full text-[10px] uppercase tracking-[0.2em] theme-text-accent inline-flex items-center gap-1.5">
+            {/* 1. Cabecera Ejecutiva */}
+            <div className="glass-panel rounded-[2.25rem] p-5 sm:p-6 md:p-8 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 relative z-40">
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                        <span className="sch-pill-soft border px-3 py-1 rounded-full text-[10px] uppercase tracking-[0.18em] inline-flex items-center gap-1.5 font-semibold">
                             <Sparkles size={11} />
                             <span>
                                 {isTeacher
@@ -453,7 +498,7 @@ const Schedule = () => {
                             </span>
                         </span>
                         {academicTerm && (
-                            <span className="glass-pill px-3 py-1 rounded-full text-[10px] uppercase tracking-widest text-emerald-400">
+                            <span className="sch-pill-strong border px-3 py-1 rounded-full text-[10px] uppercase tracking-widest font-semibold whitespace-nowrap">
                                 Período {academicTerm.name}
                             </span>
                         )}
@@ -469,7 +514,7 @@ const Schedule = () => {
                                     : 'Mi Horario de Clases'}
                         </span>
                     </h2>
-                    <p className="theme-text-secondary font-normal text-xs sm:text-sm mt-1">
+                    <p className="theme-text-secondary font-normal text-xs sm:text-sm mt-1.5 max-w-2xl leading-relaxed">
                         {isTeacher
                             ? 'Consulta tus bloques asignados del período activo y descarga el PDF oficial UMC.'
                             : mockupMode
@@ -479,139 +524,140 @@ const Schedule = () => {
                 </div>
 
                 {/* Controles: Vista Grilla/Agenda, Refrescar y Menú Descarga */}
-                <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end">
+                <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-between sm:justify-end">
                     <div className="glass-pill p-1 rounded-xl flex items-center gap-1">
                         <button
                             type="button"
                             onClick={() => setViewMode('grid')}
-                            className={`px-3 py-1.5 rounded-lg text-[11px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
+                            className={`px-3.5 py-2 rounded-lg text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all font-semibold ${
                                 viewMode === 'grid'
                                     ? 'apple-btn-primary'
                                     : 'theme-text-secondary hover:theme-text-primary'
                             }`}
                         >
-                            <LayoutGrid size={13} />
+                            <LayoutGrid size={14} />
                             <span>Grilla</span>
                         </button>
                         <button
                             type="button"
                             onClick={() => setViewMode('agenda')}
-                            className={`px-3 py-1.5 rounded-lg text-[11px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
+                            className={`px-3.5 py-2 rounded-lg text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all font-semibold ${
                                 viewMode === 'agenda'
                                     ? 'apple-btn-primary'
                                     : 'theme-text-secondary hover:theme-text-primary'
                             }`}
                         >
-                            <List size={13} />
+                            <List size={14} />
                             <span>Agenda</span>
                         </button>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={fetchScheduleData}
-                        className="apple-btn-glass p-2.5 rounded-xl cursor-pointer"
-                        title="Recargar horario"
-                    >
-                        <RefreshCw size={15} />
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={fetchScheduleData}
+                            className="apple-btn-glass p-2.5 rounded-xl cursor-pointer"
+                            title="Recargar horario"
+                            aria-label="Recargar horario"
+                        >
+                            <RefreshCw size={16} />
+                        </button>
 
-                    {activeSections.length > 0 && (
-                        <div className="relative" ref={exportMenuRef}>
-                            <button
-                                type="button"
-                                disabled={Boolean(exportBusy)}
-                                onClick={() => setShowExportMenu((prev) => !prev)}
-                                className="apple-btn-primary px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                            >
-                                {exportBusy ? (
-                                    <Loader2 size={15} className="animate-spin" />
-                                ) : (
-                                    <Download size={15} />
-                                )}
-                                <span>{exportBusy ? 'Exportando...' : 'Exportar'}</span>
-                                <ChevronDown size={14} />
-                            </button>
-
-                            {showExportMenu && (
-                                <div className="absolute right-0 mt-2 w-60 nautilus-modal rounded-2xl p-2 space-y-1 z-[100]">
-                                    {canDownloadOfficialPdf && (
-                                        <>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleOfficialPdf('download')}
-                                                className="w-full px-3.5 py-2.5 rounded-xl text-left text-xs theme-text-primary hover:bg-current/10 flex items-center gap-2.5 cursor-pointer transition-colors"
-                                            >
-                                                <FileText
-                                                    size={15}
-                                                    className="theme-text-accent shrink-0"
-                                                />
-                                                <div>
-                                                    <p className="font-semibold">PDF Oficial UMC</p>
-                                                    <p className="text-[10px] theme-text-secondary font-normal">
-                                                        Grilla de 17 bloques + resumen
-                                                    </p>
-                                                </div>
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                onClick={() => handleOfficialPdf('preview')}
-                                                className="w-full px-3.5 py-2.5 rounded-xl text-left text-xs theme-text-primary hover:bg-current/10 flex items-center gap-2.5 cursor-pointer transition-colors"
-                                            >
-                                                <ExternalLink
-                                                    size={15}
-                                                    className="theme-text-accent shrink-0"
-                                                />
-                                                <div>
-                                                    <p className="font-semibold">Vista Previa PDF</p>
-                                                    <p className="text-[10px] theme-text-secondary font-normal">
-                                                        Abrir en nueva pestaña
-                                                    </p>
-                                                </div>
-                                            </button>
-                                        </>
+                        {activeSections.length > 0 && (
+                            <div className="relative" ref={exportMenuRef}>
+                                <button
+                                    type="button"
+                                    disabled={Boolean(exportBusy)}
+                                    onClick={() => setShowExportMenu((prev) => !prev)}
+                                    className="apple-btn-primary px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer disabled:opacity-50 font-semibold"
+                                >
+                                    {exportBusy ? (
+                                        <Loader2 size={15} className="animate-spin" />
+                                    ) : (
+                                        <Download size={15} />
                                     )}
+                                    <span>{exportBusy ? 'Exportando...' : 'Exportar'}</span>
+                                    <ChevronDown size={14} />
+                                </button>
 
-                                    <button
-                                        type="button"
-                                        onClick={handleExportPng}
-                                        className="w-full px-3.5 py-2.5 rounded-xl text-left text-xs theme-text-primary hover:bg-current/10 flex items-center gap-2.5 cursor-pointer transition-colors"
-                                    >
-                                        <ImageIcon
-                                            size={15}
-                                            className="text-emerald-400 shrink-0"
-                                        />
-                                        <div>
-                                            <p className="font-semibold">Imagen PNG HD (2x)</p>
-                                            <p className="text-[10px] theme-text-secondary font-normal">
-                                                Captura visual de la vista actual
-                                            </p>
-                                        </div>
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    )}
+                                {showExportMenu && (
+                                    <div className="absolute right-0 mt-2 w-64 nautilus-modal rounded-2xl p-2 space-y-1 z-[100]">
+                                        {canDownloadOfficialPdf && (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleOfficialPdf('download')}
+                                                    className="w-full px-3.5 py-2.5 rounded-xl text-left text-xs theme-text-primary hover:bg-current/10 flex items-center gap-3 cursor-pointer transition-colors"
+                                                >
+                                                    <FileText
+                                                        size={16}
+                                                        className="theme-text-accent shrink-0"
+                                                    />
+                                                    <div>
+                                                        <p className="font-semibold">Descargar PDF</p>
+                                                        <p className="text-[11px] theme-text-secondary font-normal">
+                                                            Formato oficial UMC
+                                                        </p>
+                                                    </div>
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleOfficialPdf('preview')}
+                                                    className="w-full px-3.5 py-2.5 rounded-xl text-left text-xs theme-text-primary hover:bg-current/10 flex items-center gap-3 cursor-pointer transition-colors"
+                                                >
+                                                    <ExternalLink
+                                                        size={16}
+                                                        className="theme-text-accent shrink-0"
+                                                    />
+                                                    <div>
+                                                        <p className="font-semibold">Vista Previa PDF</p>
+                                                        <p className="text-[11px] theme-text-secondary font-normal">
+                                                            Abrir en nueva pestaña
+                                                        </p>
+                                                    </div>
+                                                </button>
+                                            </>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            onClick={handleExportPng}
+                                            className="w-full px-3.5 py-2.5 rounded-xl text-left text-xs theme-text-primary hover:bg-current/10 flex items-center gap-3 cursor-pointer transition-colors"
+                                        >
+                                            <ImageIcon
+                                                size={16}
+                                                className="theme-text-accent shrink-0"
+                                            />
+                                            <div>
+                                                <p className="font-semibold">Imagen PNG HD</p>
+                                                <p className="text-[11px] theme-text-secondary font-normal">
+                                                    Captura de la vista actual
+                                                </p>
+                                            </div>
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
                 </div>
             </div>
 
-            {/* Banner de Feedback */}
+            {/* Banner de Feedback (Paleta Oficial) */}
             {feedback && (
                 <div
                     className={`glass-panel rounded-2xl px-5 py-3.5 flex items-center justify-between gap-3 border ${
-                        feedback.type === 'success'
-                            ? 'border-emerald-400/40 bg-emerald-500/10'
-                            : 'border-rose-400/40 bg-rose-500/10'
+                        feedback.type === 'success' ? 'sch-feedback-ok' : 'sch-feedback-alert'
                     }`}
                 >
-                    <div className="flex items-center gap-3 text-xs theme-text-primary">
+                    <div className="flex items-center gap-3 text-xs sm:text-sm">
                         {feedback.type === 'success' ? (
-                            <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />
+                            <CheckCircle2 size={18} className="theme-text-accent shrink-0" />
                         ) : (
-                            <AlertCircle size={18} className="text-rose-400 shrink-0" />
+                            <AlertCircle size={18} className="theme-text-accent shrink-0" />
                         )}
-                        <span>{feedback.text}</span>
+                        <span className="font-medium">{feedback.text}</span>
                     </div>
                     <button
                         type="button"
@@ -630,7 +676,7 @@ const Schedule = () => {
                     <h3 className="text-lg font-semibold theme-text-primary">
                         Sin período académico activo
                     </h3>
-                    <p className="text-xs theme-text-secondary font-normal max-w-md mx-auto">
+                    <p className="text-xs sm:text-sm theme-text-secondary font-normal max-w-md mx-auto">
                         {noActiveTermMsg}
                     </p>
                 </div>
@@ -645,7 +691,7 @@ const Schedule = () => {
                                     ? 'No tienes materias activas actualmente'
                                     : 'No hay secciones disponibles para planificar'}
                         </h3>
-                        <p className="text-xs theme-text-secondary font-normal mt-1 max-w-md mx-auto">
+                        <p className="text-xs sm:text-sm theme-text-secondary font-normal mt-1 max-w-md mx-auto">
                             {isTeacher
                                 ? 'Cuando Control de Estudios te asigne cátedras en el semestre activo, tu horario aparecerá aquí automáticamente.'
                                 : 'Revisa la oferta disponible en Inscripciones cuando se habiliten las secciones de tu carrera.'}
@@ -654,7 +700,7 @@ const Schedule = () => {
                     {!isTeacher && (
                         <Link
                             to="/app/inscripciones"
-                            className="apple-btn-primary inline-flex items-center gap-2 px-6 py-3 rounded-2xl text-xs uppercase tracking-wider"
+                            className="apple-btn-primary inline-flex items-center gap-2 px-6 py-3 rounded-2xl text-xs uppercase tracking-wider font-semibold"
                         >
                             <Plus size={15} />
                             <span>Ir a Inscripciones</span>
@@ -664,19 +710,19 @@ const Schedule = () => {
             ) : (
                 <>
                     {/* 2. Banda de Resumen Ejecutivo */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div className="apple-card p-5 rounded-2xl">
-                            <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                        <div className="apple-card p-4 sm:p-5 rounded-2xl space-y-1">
+                            <p className="text-[10px] sm:text-[11px] uppercase tracking-widest theme-text-secondary">
                                 {isTeacher
-                                    ? 'Secciones Asignadas'
+                                    ? 'Secciones'
                                     : mockupMode
                                         ? 'Maqueta (UC)'
-                                        : 'Asignaturas Inscritas'}
+                                        : 'Asignaturas'}
                             </p>
-                            <p className="text-2xl font-semibold theme-text-primary mt-1">
-                                {summaryStats.sectionsCount}
+                            <p className="text-xl sm:text-2xl font-semibold theme-text-primary flex items-baseline flex-wrap gap-x-2">
+                                <span>{summaryStats.sectionsCount}</span>
                                 {!isTeacher && (
-                                    <span className="text-xs font-normal theme-text-accent ml-2">
+                                    <span className="text-xs font-semibold theme-text-accent">
                                         {mockupMode
                                             ? `${summaryStats.totalCredits} / ${MAX_MOCKUP_CREDITS} UC`
                                             : `${summaryStats.totalCredits} UC`}
@@ -685,59 +731,57 @@ const Schedule = () => {
                             </p>
                         </div>
 
-                        <div className="apple-card p-5 rounded-2xl">
-                            <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
-                                {isTeacher ? 'Estudiantes Totales' : 'Carga Horaria'}
+                        <div className="apple-card p-4 sm:p-5 rounded-2xl space-y-1">
+                            <p className="text-[10px] sm:text-[11px] uppercase tracking-widest theme-text-secondary">
+                                {isTeacher ? 'Estudiantes' : 'Carga Horaria'}
                             </p>
-                            <p className="text-2xl font-semibold theme-text-primary mt-1">
-                                {isTeacher
-                                    ? summaryStats.totalStudents
-                                    : formatHoursCount(summaryStats.totalHours)}
-                                <span className="text-xs font-normal theme-text-secondary ml-1.5">
-                                    {isTeacher ? 'inscritos' : '/ semana'}
+                            <p className="text-xl sm:text-2xl font-semibold theme-text-primary flex items-baseline flex-wrap gap-x-1.5">
+                                <span>
+                                    {isTeacher
+                                        ? summaryStats.totalStudents
+                                        : formatHoursCount(summaryStats.totalHours)}
+                                </span>
+                                <span className="text-xs font-normal theme-text-secondary">
+                                    {isTeacher ? 'inscritos' : '/ sem'}
                                 </span>
                             </p>
                         </div>
 
-                        <div className="apple-card p-5 rounded-2xl">
-                            <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
+                        <div className="apple-card p-4 sm:p-5 rounded-2xl space-y-1">
+                            <p className="text-[10px] sm:text-[11px] uppercase tracking-widest theme-text-secondary">
                                 {isTeacher ? 'Horas Semanales' : 'Días con Clases'}
                             </p>
-                            <p className="text-2xl font-semibold theme-text-primary mt-1">
-                                {isTeacher
-                                    ? formatHoursCount(summaryStats.totalHours)
-                                    : summaryStats.uniqueDays}
-                                <span className="text-xs font-normal theme-text-secondary ml-1.5">
-                                    {isTeacher ? `(${summaryStats.uniqueDays} días)` : 'días'}
+                            <p className="text-xl sm:text-2xl font-semibold theme-text-primary flex items-baseline flex-wrap gap-x-1.5">
+                                <span>
+                                    {isTeacher
+                                        ? formatHoursCount(summaryStats.totalHours)
+                                        : summaryStats.uniqueDays}
+                                </span>
+                                <span className="text-xs font-normal theme-text-secondary">
+                                    {isTeacher ? `(${summaryStats.uniqueDays} días)` : 'de 6 días'}
                                 </span>
                             </p>
                         </div>
 
                         <div
-                            className={`apple-card p-5 rounded-2xl border ${
+                            className={`rounded-2xl p-4 sm:p-5 border space-y-1 transition-colors ${
                                 summaryStats.conflictsCount > 0
-                                    ? 'border-rose-400/40 bg-rose-500/10'
-                                    : 'border-emerald-400/30 bg-emerald-500/5'
+                                    ? 'sch-status-conflict'
+                                    : 'sch-status-ok'
                             }`}
                         >
-                            <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
+                            <p className="text-[10px] sm:text-[11px] uppercase tracking-widest opacity-80">
                                 Estado de Bloques
                             </p>
-                            <p
-                                className={`text-sm font-semibold mt-2 flex items-center gap-1.5 ${
-                                    summaryStats.conflictsCount > 0
-                                        ? 'text-rose-300'
-                                        : 'text-emerald-400'
-                                }`}
-                            >
+                            <p className="text-sm sm:text-base font-semibold pt-1 flex items-center gap-2">
                                 {summaryStats.conflictsCount > 0 ? (
                                     <>
-                                        <AlertTriangle size={16} />
+                                        <AlertTriangle size={17} className="shrink-0" />
                                         <span>{summaryStats.conflictsCount} Choque(s)</span>
                                     </>
                                 ) : (
                                     <>
-                                        <CheckCircle2 size={16} />
+                                        <CheckCircle2 size={17} className="shrink-0" />
                                         <span>Sin Choques</span>
                                     </>
                                 )}
@@ -745,467 +789,820 @@ const Schedule = () => {
                         </div>
                     </div>
 
-                    {/* Alertas de choques en Maqueta */}
+                    {/* Alertas de choques en Maqueta (Paleta Oficial) */}
                     {conflictMessages.length > 0 && (
-                        <div className="glass-panel rounded-2xl p-4 border border-rose-400/40 bg-rose-500/10 space-y-1.5">
-                            <p className="text-xs font-semibold text-rose-300 uppercase tracking-wider flex items-center gap-2">
-                                <AlertTriangle size={15} />
-                                <span>Choques de horario detectados</span>
+                        <div className="sch-conflict-banner rounded-2xl p-4 sm:p-5 border space-y-2">
+                            <p className="text-xs font-semibold uppercase tracking-wider flex items-center gap-2">
+                                <AlertTriangle size={16} className="shrink-0" />
+                                <span>Choques de horario detectados ({conflictMessages.length})</span>
                             </p>
-                            {conflictMessages.map((msg, idx) => (
-                                <p key={idx} className="text-xs theme-text-primary font-normal">
-                                    • {msg}
-                                </p>
-                            ))}
+                            <div className="space-y-1">
+                                {conflictMessages.map((msg, idx) => (
+                                    <p key={idx} className="text-xs sm:text-sm font-normal leading-relaxed">
+                                        • {msg}
+                                    </p>
+                                ))}
+                            </div>
                         </div>
                     )}
 
-                    {/* 3. Panel de Maqueta (solo cuando STUDENT aún no está inscrito) */}
+                    {/* 3. Panel de Maqueta Interactivo (solo cuando STUDENT aún no está inscrito) */}
                     {mockupMode && (
-                        <div className="glass-panel rounded-[2.25rem] p-5 md:p-6 space-y-4">
-                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                                <div>
-                                    <h3 className="text-sm font-semibold uppercase tracking-wider theme-text-primary">
+                        <div className="glass-panel rounded-[2.25rem] p-5 md:p-6 space-y-5">
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                <div className="space-y-1">
+                                    <h3 className="text-base sm:text-lg font-semibold theme-text-primary tracking-tight">
                                         Oferta Elegible para Maqueta ({mockupCatalogGrouped.length}{' '}
-                                        materias)
+                                        {mockupCatalogGrouped.length === 1 ? 'materia' : 'materias'})
                                     </h3>
-                                    <p className="text-xs theme-text-secondary font-normal mt-0.5">
-                                        Haz clic en una sección para añadirla o quitarla de tu borrador. Cuando tengas tu combinación ideal, formalízala en Inscripción.
+                                    <p className="text-xs sm:text-sm theme-text-secondary font-normal">
+                                        Toca cualquier materia para agregarla o desplegar sus secciones disponibles con horario y docente.
                                     </p>
                                 </div>
-                                <div className="flex items-center gap-2 shrink-0">
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
                                     {Object.keys(mockupSelected).length > 0 && (
                                         <button
                                             type="button"
                                             onClick={() => setMockupSelected({})}
-                                            className="apple-btn-glass px-3.5 py-2 rounded-xl text-[11px] uppercase tracking-wider text-rose-300 flex items-center gap-1.5 cursor-pointer"
+                                            className="apple-btn-glass px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider sch-action-subtle flex items-center gap-1.5 cursor-pointer"
                                         >
-                                            <Trash2 size={13} />
+                                            <Trash2 size={14} />
                                             <span>Limpiar</span>
                                         </button>
                                     )}
                                     <Link
                                         to="/app/inscripciones"
-                                        className="apple-btn-primary px-4 py-2 rounded-xl text-[11px] uppercase tracking-wider flex items-center gap-1.5"
+                                        className="apple-btn-primary px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-1.5 font-semibold"
                                     >
                                         <span>Ir a Inscripción</span>
-                                        <ArrowUpRight size={14} />
+                                        <ArrowUpRight size={15} />
                                     </Link>
                                 </div>
                             </div>
 
-                            <div className="flex flex-col sm:flex-row gap-2.5">
-                                <div className="flex-1 relative">
+                            {/* Barra de progreso de créditos en Maqueta (Paleta Oficial) */}
+                            <div className="sch-surface-soft rounded-2xl p-3.5 sm:p-4 space-y-2">
+                                <div className="flex items-center justify-between text-xs">
+                                    <span className="theme-text-secondary uppercase tracking-wider font-semibold">
+                                        Créditos en maqueta ({summaryStats.sectionsCount}{' '}
+                                        {summaryStats.sectionsCount === 1 ? 'materia' : 'materias'})
+                                    </span>
+                                    <span className="font-semibold theme-text-primary">
+                                        {summaryStats.totalCredits} / {MAX_MOCKUP_CREDITS} UC
+                                    </span>
+                                </div>
+                                <div className="h-2 w-full rounded-full bg-current/10 overflow-hidden">
+                                    <div
+                                        className="sch-progress-bar h-full rounded-full transition-all duration-300"
+                                        style={{ width: `${mockupCreditPercent}%` }}
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Filtro por Semestres en pestañas + Buscador */}
+                            <div className="space-y-3">
+                                {mockupSemesters.length > 1 && (
+                                    <div className="flex flex-wrap items-center gap-1.5 sch-surface-soft p-2 rounded-2xl">
+                                        <button
+                                            type="button"
+                                            onClick={() => setMockupSemesterFilter('ALL')}
+                                            className={`px-3.5 py-1.5 rounded-xl text-xs uppercase tracking-wider font-semibold cursor-pointer transition-all ${
+                                                mockupSemesterFilter === 'ALL'
+                                                    ? 'apple-btn-primary'
+                                                    : 'theme-text-secondary hover:theme-text-primary'
+                                            }`}
+                                        >
+                                            Todos
+                                        </button>
+                                        {mockupSemesters.map((sem) => {
+                                            const active =
+                                                String(mockupSemesterFilter) === String(sem);
+                                            return (
+                                                <button
+                                                    key={sem}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setMockupSemesterFilter(String(sem))
+                                                    }
+                                                    className={`px-3.5 py-1.5 rounded-xl text-xs uppercase tracking-wider font-semibold cursor-pointer transition-all ${
+                                                        active
+                                                            ? 'apple-btn-primary'
+                                                            : 'theme-text-secondary hover:theme-text-primary'
+                                                    }`}
+                                                >
+                                                    Sem. {ROMANOS[sem - 1] || sem}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+
+                                <div className="relative">
                                     <Search
-                                        size={15}
-                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 theme-text-secondary"
+                                        size={16}
+                                        className="absolute left-4 top-1/2 -translate-y-1/2 theme-text-secondary"
                                     />
                                     <input
                                         type="text"
-                                        placeholder="Filtrar asignatura por código o nombre..."
-                                        className="nautilus-input w-full pl-10 pr-4 py-2.5 rounded-xl text-xs outline-none"
+                                        placeholder="Buscar asignatura por código o nombre..."
+                                        className="nautilus-input w-full pl-11 pr-4 py-3 rounded-xl text-xs sm:text-sm outline-none"
                                         value={mockupSearch}
                                         onChange={(e) => setMockupSearch(e.target.value)}
                                     />
                                 </div>
-                                <select
-                                    className="nautilus-input sm:w-48 px-3.5 py-2.5 rounded-xl text-xs outline-none cursor-pointer"
-                                    value={mockupSemesterFilter}
-                                    onChange={(e) => setMockupSemesterFilter(e.target.value)}
-                                >
-                                    <option value="ALL" className="bg-[#112250] text-[#F5F4F0]">
-                                        Todos los semestres
-                                    </option>
-                                    {mockupSemesters.map((s) => (
-                                        <option
-                                            key={s}
-                                            value={s}
-                                            className="bg-[#112250] text-[#F5F4F0]"
-                                        >
-                                            Semestre {s}
-                                        </option>
-                                    ))}
-                                </select>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-64 overflow-y-auto custom-scrollbar pr-1">
-                                {mockupCatalogGrouped.map(({ subject, sections }) => {
-                                    const chosen = mockupSelected[subject.id];
-                                    return (
-                                        <div
-                                            key={subject.id}
-                                            className={`apple-card rounded-2xl p-4 space-y-2.5 border ${
-                                                chosen
-                                                    ? 'border-emerald-400/50 bg-emerald-500/5'
-                                                    : 'border-current/10'
-                                            }`}
-                                        >
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="glass-pill text-[10px] px-2 py-0.5 rounded-md theme-text-accent font-semibold">
-                                                    {subject.code}
-                                                </span>
-                                                <span className="text-[10px] theme-text-secondary">
-                                                    S{subject.semester} · {subject.credits} UC
-                                                </span>
-                                            </div>
-                                            <p className="text-xs font-semibold theme-text-primary leading-snug line-clamp-1">
-                                                {subject.name}
-                                            </p>
-                                            <div className="flex flex-wrap gap-1.5 pt-1">
-                                                {sections.map((sec) => {
-                                                    const isSelected =
-                                                        chosen?.sectionId === sec.sectionId;
-                                                    const seatsLeft = Math.max(
-                                                        0,
-                                                        (sec.capacity || 0) -
-                                                            (sec.enrolledCount || 0)
-                                                    );
-                                                    return (
-                                                        <button
-                                                            key={sec.sectionId}
-                                                            type="button"
-                                                            onClick={() =>
-                                                                handleToggleMockupSection(sec)
-                                                            }
-                                                            className={`px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-wider cursor-pointer transition-all flex items-center gap-1 ${
-                                                                isSelected
-                                                                    ? 'apple-btn-primary'
-                                                                    : 'glass-pill theme-text-secondary hover:theme-text-primary'
+                            {/* Tarjetas de Materias (100% clickeables y con filas amplias de secciones) */}
+                            {mockupCatalogGrouped.length === 0 ? (
+                                <div className="sch-surface-soft rounded-2xl p-8 text-center text-xs sm:text-sm theme-text-secondary">
+                                    No se encontraron materias para este filtro.
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 max-h-[420px] overflow-y-auto custom-scrollbar pr-1">
+                                    {mockupCatalogGrouped.map(({ subject, sections }) => {
+                                        const chosen = mockupSelected[subject.id];
+                                        const hasSingleSection = sections.length === 1;
+                                        const isExpanded =
+                                            !hasSingleSection && expandedSubjectIds.has(subject.id);
+                                        const singleSection = hasSingleSection ? sections[0] : null;
+                                        const singleBlocks = singleSection
+                                            ? normalizeScheduleBlocks(singleSection.blocks || [])
+                                            : [];
+                                        const singleSeats = singleSection
+                                            ? Math.max(
+                                                  0,
+                                                  (singleSection.capacity || 0) -
+                                                      (singleSection.enrolledCount || 0)
+                                              )
+                                            : 0;
+
+                                        return (
+                                            <div
+                                                key={subject.id}
+                                                className={`rounded-2xl border transition-all duration-200 overflow-hidden relative ${
+                                                    chosen
+                                                        ? 'sch-card-selected'
+                                                        : 'sch-card-idle'
+                                                }`}
+                                            >
+                                                {chosen && (
+                                                    <span className="sch-accent-bar absolute left-0 top-3 bottom-3 w-1 rounded-r-full" />
+                                                )}
+
+                                                {/* Cabecera / Botón principal completo de la materia */}
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        handleSubjectCardClick(subject, sections)
+                                                    }
+                                                    className="w-full text-left p-4 sm:p-5 flex items-start justify-between gap-3.5 cursor-pointer"
+                                                >
+                                                    <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                                                        <div
+                                                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                                                                chosen
+                                                                    ? 'sch-check-active'
+                                                                    : 'sch-chip theme-text-accent'
                                                             }`}
-                                                            title={`${
-                                                                sec.teacher?.fullName ||
-                                                                'Docente por asignar'
-                                                            } · ${seatsLeft} cupos disp.`}
                                                         >
-                                                            <span
-                                                                className="w-2 h-2 rounded-full"
-                                                                style={{
-                                                                    backgroundColor:
-                                                                        sec.colorHex || '#3B82F6',
-                                                                }}
-                                                            />
-                                                            <span>Sec. {sec.sectionCode}</span>
-                                                        </button>
-                                                    );
-                                                })}
+                                                            {chosen ? (
+                                                                <Check size={18} />
+                                                            ) : hasSingleSection ? (
+                                                                <Plus size={18} />
+                                                            ) : isExpanded ? (
+                                                                <ChevronUp size={18} />
+                                                            ) : (
+                                                                <ChevronDown size={18} />
+                                                            )}
+                                                        </div>
+
+                                                        <div className="min-w-0 flex-1 space-y-1.5">
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <span className="sch-chip text-[11px] px-2.5 py-0.5 rounded-md theme-text-accent font-semibold uppercase tracking-wider">
+                                                                    {subject.code}
+                                                                </span>
+                                                                <span className="text-xs theme-text-secondary">
+                                                                    Sem. {ROMANOS[subject.semester - 1] || subject.semester} · {subject.credits} UC
+                                                                </span>
+                                                            </div>
+
+                                                            <p className="text-sm sm:text-[15px] font-semibold theme-text-primary leading-snug">
+                                                                {subject.name}
+                                                            </p>
+
+                                                            {/* Info directa si es sección única o resumen si tiene varias */}
+                                                            {hasSingleSection && singleSection ? (
+                                                                <div className="space-y-1 pt-1 text-xs theme-text-secondary font-normal">
+                                                                    <p className="flex items-center gap-2 flex-wrap">
+                                                                        <span className="font-semibold theme-text-primary">
+                                                                            Sec. {singleSection.sectionCode}
+                                                                        </span>
+                                                                        <span>·</span>
+                                                                        <span className="truncate">
+                                                                            {singleSection.teacher
+                                                                                ?.fullName ||
+                                                                                'Docente por asignar'}
+                                                                        </span>
+                                                                        <span>·</span>
+                                                                        <span>
+                                                                            {singleSeats} disp.
+                                                                        </span>
+                                                                    </p>
+                                                                    {singleBlocks.length > 0 && (
+                                                                        <p className="flex items-center gap-1.5 text-[11px] theme-text-accent">
+                                                                            <Clock
+                                                                                size={12}
+                                                                                className="shrink-0"
+                                                                            />
+                                                                            <span className="truncate">
+                                                                                {singleBlocks
+                                                                                    .map(
+                                                                                        (b) =>
+                                                                                            `${b.dayShort} ${b.startTime}–${b.endTime} (${b.classroom})`
+                                                                                    )
+                                                                                    .join(' · ')}
+                                                                            </span>
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            ) : (
+                                                                <p className="text-xs theme-text-secondary font-normal">
+                                                                    {chosen
+                                                                        ? `Sección ${chosen.sectionCode} en maqueta · Toca para cambiar`
+                                                                        : `${sections.length} secciones disponibles · Toca para elegir`}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <span
+                                                        className={`text-[11px] uppercase tracking-wider px-3 py-1 rounded-full border font-semibold shrink-0 hidden sm:inline-flex items-center gap-1 ${
+                                                            chosen
+                                                                ? 'sch-pill-strong'
+                                                                : 'sch-pill-soft'
+                                                        }`}
+                                                    >
+                                                        {chosen
+                                                            ? `Sec. ${chosen.sectionCode}`
+                                                            : hasSingleSection
+                                                                ? 'Agregar'
+                                                                : `${sections.length} sec.`}
+                                                    </span>
+                                                </button>
+
+                                                {/* Desplegable con botones grandes de secciones (cuando hay >1 sección) */}
+                                                {isExpanded && (
+                                                    <div className="sch-drawer px-4 sm:px-5 py-3.5 border-t border-current/10 space-y-2.5">
+                                                        {sections.map((sec) => {
+                                                            const isSelected =
+                                                                chosen?.sectionId === sec.sectionId;
+                                                            const seatsLeft = Math.max(
+                                                                0,
+                                                                (sec.capacity || 0) -
+                                                                    (sec.enrolledCount || 0)
+                                                            );
+                                                            const blocks = normalizeScheduleBlocks(
+                                                                sec.blocks || []
+                                                            );
+
+                                                            return (
+                                                                <button
+                                                                    key={sec.sectionId}
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        handleToggleMockupSection(
+                                                                            sec
+                                                                        )
+                                                                    }
+                                                                    className={`w-full text-left rounded-xl p-3.5 border transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                                                                        isSelected
+                                                                            ? 'sch-section-row-active'
+                                                                            : 'sch-section-row'
+                                                                    }`}
+                                                                >
+                                                                    <div className="min-w-0 flex-1 space-y-1.5">
+                                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                                            <span
+                                                                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                                                                style={{
+                                                                                    backgroundColor:
+                                                                                        sec.colorHex ||
+                                                                                        '#3B507D',
+                                                                                }}
+                                                                            />
+                                                                            <span className="text-xs font-semibold uppercase tracking-wider theme-text-primary">
+                                                                                Sección {sec.sectionCode}
+                                                                            </span>
+                                                                            <span className="text-[11px] theme-text-secondary">
+                                                                                · {seatsLeft} cupos disp.
+                                                                            </span>
+                                                                        </div>
+
+                                                                        <p className="text-xs theme-text-secondary font-normal flex items-center gap-1.5 truncate">
+                                                                            <UserIcon
+                                                                                size={12}
+                                                                                className="theme-text-accent shrink-0"
+                                                                            />
+                                                                            <span className="truncate">
+                                                                                {sec.teacher
+                                                                                    ?.fullName ||
+                                                                                    'Docente por asignar'}
+                                                                            </span>
+                                                                        </p>
+
+                                                                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                                                            {blocks.map((b) => (
+                                                                                <span
+                                                                                    key={b.id}
+                                                                                    className="sch-chip px-2.5 py-1 rounded-lg text-[11px] theme-text-primary inline-flex items-center gap-1.5"
+                                                                                >
+                                                                                    <Clock
+                                                                                        size={11}
+                                                                                        className="theme-text-accent shrink-0"
+                                                                                    />
+                                                                                    <span>
+                                                                                        {b.dayShort}{' '}
+                                                                                        {b.startTime}–
+                                                                                        {b.endTime}
+                                                                                    </span>
+                                                                                    <span className="theme-text-secondary">
+                                                                                        · {b.classroom}
+                                                                                    </span>
+                                                                                </span>
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+
+                                                                    <div
+                                                                        className={`px-3 py-1.5 rounded-xl text-[11px] uppercase tracking-wider font-semibold shrink-0 border flex items-center gap-1.5 ${
+                                                                            isSelected
+                                                                                ? 'sch-pill-strong'
+                                                                                : 'sch-pill-soft'
+                                                                        }`}
+                                                                    >
+                                                                        {isSelected ? (
+                                                                            <>
+                                                                                <Check size={13} />
+                                                                                <span>Elegida</span>
+                                                                            </>
+                                                                        ) : (
+                                                                            <>
+                                                                                <Plus size={13} />
+                                                                                <span>Elegir</span>
+                                                                            </>
+                                                                        )}
+                                                                    </div>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
                                             </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     )}
 
                     {/* 4. Contenedor del Horario (Grilla o Agenda — capturable en PNG) */}
                     <div
                         ref={scheduleRef}
-                        className="glass-panel rounded-[2.25rem] p-4 md:p-6 relative z-10 overflow-hidden"
+                        className="sch-board-shell rounded-[2.25rem] p-4 sm:p-5 md:p-6 relative z-10 overflow-hidden"
                     >
                         {activeSections.length === 0 ? (
-                            <div className="py-16 text-center space-y-2">
+                            <div className="py-16 text-center space-y-2.5">
                                 <Calendar
-                                    size={38}
+                                    size={40}
                                     className="mx-auto theme-text-accent opacity-50"
                                 />
-                                <p className="text-sm font-semibold theme-text-primary">
-                                    Selecciona secciones arriba para armar tu maqueta
+                                <p className="text-sm sm:text-base font-semibold theme-text-primary">
+                                    Selecciona materias arriba para armar tu maqueta
                                 </p>
-                                <p className="text-xs theme-text-secondary font-normal">
-                                    Los bloques horarios aparecerán en tiempo real sobre la grilla semanal.
+                                <p className="text-xs sm:text-sm theme-text-secondary font-normal max-w-md mx-auto">
+                                    Los bloques horarios aparecerán automáticamente en tiempo real sobre tu horario semanal.
                                 </p>
                             </div>
                         ) : viewMode === 'grid' ? (
                             /* --- VISTA GRILLA SEMANAL PROPORCIONAL --- */
-                            <div className="overflow-x-auto custom-scrollbar">
-                                <div className="min-w-[820px]">
-                                    {/* Encabezado de Días */}
-                                    <div className="grid grid-cols-[72px_repeat(6,minmax(0,1fr))] border-b border-current/15 pb-3 mb-2">
-                                        <div className="text-[10px] uppercase tracking-widest theme-text-secondary text-center self-center">
-                                            Hora
+                            <div className="space-y-3">
+                                <div className="flex sm:hidden items-center justify-between gap-2 sch-surface-soft px-3.5 py-2 rounded-xl text-[11px] theme-text-secondary">
+                                    <span>Desliza horizontalmente para ver la semana</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setViewMode('agenda')}
+                                        className="theme-text-accent font-semibold uppercase tracking-wider shrink-0 cursor-pointer"
+                                    >
+                                        Ver Agenda
+                                    </button>
+                                </div>
+
+                                <div className="overflow-x-auto custom-scrollbar pb-1">
+                                    <div className="min-w-[880px]">
+                                        {/* Encabezado de Días */}
+                                        <div className="grid grid-cols-[74px_repeat(6,minmax(0,1fr))] border-b border-current/15 pb-3.5 mb-2">
+                                            <div className="text-[11px] uppercase tracking-widest theme-text-secondary text-center self-center">
+                                                Hora
+                                            </div>
+                                            {WEEK_DAYS.map((day) => {
+                                                const count = blockCountByDay.get(day.index) || 0;
+                                                return (
+                                                    <div
+                                                        key={day.index}
+                                                        className="flex items-center justify-center gap-2 px-2"
+                                                    >
+                                                        <span className="text-xs uppercase tracking-widest theme-text-primary font-semibold">
+                                                            {day.label}
+                                                        </span>
+                                                        {count > 0 && (
+                                                            <span className="sch-chip text-[10px] px-2 py-0.5 rounded-full theme-text-accent font-semibold">
+                                                                {count}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
-                                        {WEEK_DAYS.map((day) => (
+
+                                        {/* Cuerpo de la Grilla */}
+                                        <div
+                                            className="grid grid-cols-[74px_repeat(6,minmax(0,1fr))] relative"
+                                            style={{ height: `${totalGridHeight}px` }}
+                                        >
+                                            {/* Columna de Horas */}
+                                            <div className="relative border-r border-current/10">
+                                                {displayHours.map((hour, idx) => (
+                                                    <div
+                                                        key={hour}
+                                                        style={{
+                                                            top: `${idx * HOUR_ROW_HEIGHT}px`,
+                                                            height: `${HOUR_ROW_HEIGHT}px`,
+                                                        }}
+                                                        className="absolute left-0 right-0 pr-3 pt-1.5 text-right text-xs theme-text-secondary font-normal border-t border-current/10"
+                                                    >
+                                                        {`${String(hour).padStart(2, '0')}:00`}
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            {/* Columnas por Día */}
+                                            {WEEK_DAYS.map((day) => {
+                                                const dayBlocks = scheduleBlocksFlat.filter(
+                                                    (b) => b.dayIndex === day.index
+                                                );
+
+                                                return (
+                                                    <div
+                                                        key={day.index}
+                                                        className="relative border-r border-current/10 last:border-r-0"
+                                                    >
+                                                        {/* Líneas horizontales por hora */}
+                                                        {displayHours.map((hour, idx) => (
+                                                            <div
+                                                                key={hour}
+                                                                style={{
+                                                                    top: `${idx * HOUR_ROW_HEIGHT}px`,
+                                                                    height: `${HOUR_ROW_HEIGHT}px`,
+                                                                }}
+                                                                className="absolute left-0 right-0 border-t border-current/10 pointer-events-none"
+                                                            />
+                                                        ))}
+
+                                                        {/* Bloques de clase */}
+                                                        {dayBlocks.map((entry) => {
+                                                            const topPx =
+                                                                ((entry.startMin -
+                                                                    startHour * 60) /
+                                                                    60) *
+                                                                HOUR_ROW_HEIGHT;
+                                                            const heightPx = Math.max(
+                                                                48,
+                                                                ((entry.endMin - entry.startMin) /
+                                                                    60) *
+                                                                    HOUR_ROW_HEIGHT -
+                                                                    6
+                                                            );
+                                                            const hasConflict = conflictKeys.has(
+                                                                entry.blockKey
+                                                            );
+
+                                                            return (
+                                                                <button
+                                                                    key={entry.blockKey}
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setSelectedEntry(entry)
+                                                                    }
+                                                                    style={{
+                                                                        top: `${topPx + 3}px`,
+                                                                        height: `${heightPx}px`,
+                                                                        borderLeftColor: hasConflict
+                                                                            ? undefined
+                                                                            : entry.colorHex,
+                                                                    }}
+                                                                    className={`absolute left-1.5 right-1.5 rounded-2xl border border-l-4 px-2.5 py-2 text-left overflow-hidden flex flex-col justify-between cursor-pointer transition-transform duration-150 hover:scale-[1.02] hover:z-20 ${
+                                                                        hasConflict
+                                                                            ? 'sch-grid-block-conflict'
+                                                                            : 'sch-grid-block'
+                                                                    }`}
+                                                                >
+                                                                    <div className="min-w-0">
+                                                                        <div className="flex items-center justify-between gap-1">
+                                                                            <span className="text-[11px] font-semibold theme-text-accent truncate flex items-center gap-1">
+                                                                                {hasConflict && (
+                                                                                    <AlertTriangle
+                                                                                        size={11}
+                                                                                        className="shrink-0"
+                                                                                    />
+                                                                                )}
+                                                                                {
+                                                                                    entry.section
+                                                                                        .subject
+                                                                                        ?.code
+                                                                                }
+                                                                            </span>
+                                                                            <span className="text-[10px] theme-text-secondary shrink-0 font-semibold">
+                                                                                Sec.{' '}
+                                                                                {
+                                                                                    entry.section
+                                                                                        .sectionCode
+                                                                                }
+                                                                            </span>
+                                                                        </div>
+                                                                        <p className="text-xs theme-text-primary font-semibold leading-tight line-clamp-2 mt-0.5">
+                                                                            {
+                                                                                entry.section
+                                                                                    .subject?.name
+                                                                            }
+                                                                        </p>
+                                                                    </div>
+
+                                                                    <div className="flex items-center justify-between gap-1.5 text-[10px] theme-text-secondary pt-1 border-t border-current/10 mt-1">
+                                                                        <span className="truncate font-medium">
+                                                                            {entry.startTime}–
+                                                                            {entry.endTime}
+                                                                        </span>
+                                                                        <span className="truncate max-w-[72px] theme-text-primary font-semibold">
+                                                                            {entry.classroom}
+                                                                        </span>
+                                                                    </div>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            /* --- VISTA AGENDA POR DÍA (Ideal en móviles y escritorio) --- */
+                            <div className="space-y-4">
+                                {/* Barra de filtro rápido por día */}
+                                <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => setAgendaDayFilter('ALL')}
+                                        className={`px-3.5 py-2 rounded-xl text-xs uppercase tracking-wider font-semibold whitespace-nowrap cursor-pointer transition-all shrink-0 ${
+                                            agendaDayFilter === 'ALL'
+                                                ? 'apple-btn-primary'
+                                                : 'sch-chip theme-text-secondary hover:theme-text-primary'
+                                        }`}
+                                    >
+                                        Toda la semana
+                                    </button>
+                                    {WEEK_DAYS.map((day) => {
+                                        const count = blockCountByDay.get(day.index) || 0;
+                                        const isActive =
+                                            String(agendaDayFilter) === String(day.index);
+                                        return (
+                                            <button
+                                                key={day.index}
+                                                type="button"
+                                                onClick={() =>
+                                                    setAgendaDayFilter(String(day.index))
+                                                }
+                                                className={`px-3.5 py-2 rounded-xl text-xs uppercase tracking-wider font-semibold whitespace-nowrap cursor-pointer transition-all shrink-0 flex items-center gap-1.5 ${
+                                                    isActive
+                                                        ? 'apple-btn-primary'
+                                                        : 'sch-chip theme-text-secondary hover:theme-text-primary'
+                                                } ${count === 0 && !isActive ? 'opacity-50' : ''}`}
+                                            >
+                                                <span>{day.short}</span>
+                                                {count > 0 && (
+                                                    <span
+                                                        className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                                                            isActive
+                                                                ? 'bg-black/20'
+                                                                : 'bg-current/10'
+                                                        }`}
+                                                    >
+                                                        {count}
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Tarjetas por día */}
+                                <div
+                                    className={`grid gap-4 ${
+                                        agendaDayFilter === 'ALL'
+                                            ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
+                                            : 'grid-cols-1'
+                                    }`}
+                                >
+                                    {visibleAgendaDays.map((day) => {
+                                        const dayBlocks = scheduleBlocksFlat.filter(
+                                            (b) => b.dayIndex === day.index
+                                        );
+
+                                        return (
                                             <div
                                                 key={day.index}
-                                                className="text-xs uppercase tracking-widest theme-text-primary text-center font-semibold"
+                                                className="sch-surface-soft rounded-2xl p-4 sm:p-5 space-y-3.5"
                                             >
-                                                {day.label}
-                                            </div>
-                                        ))}
-                                    </div>
-
-                                    {/* Cuerpo de la Grilla */}
-                                    <div
-                                        className="grid grid-cols-[72px_repeat(6,minmax(0,1fr))] relative"
-                                        style={{ height: `${totalGridHeight}px` }}
-                                    >
-                                        {/* Columna de Horas */}
-                                        <div className="relative border-r border-current/10">
-                                            {displayHours.map((hour, idx) => (
-                                                <div
-                                                    key={hour}
-                                                    style={{
-                                                        top: `${idx * HOUR_ROW_HEIGHT}px`,
-                                                        height: `${HOUR_ROW_HEIGHT}px`,
-                                                    }}
-                                                    className="absolute left-0 right-0 pr-2.5 pt-1 text-right text-[11px] theme-text-secondary font-normal border-t border-current/10"
-                                                >
-                                                    {`${String(hour).padStart(2, '0')}:00`}
+                                                <div className="flex items-center justify-between pb-2.5 border-b border-current/10">
+                                                    <h4 className="text-sm uppercase tracking-[0.16em] font-semibold theme-text-primary">
+                                                        {day.label}
+                                                    </h4>
+                                                    <span className="sch-chip text-[11px] px-2.5 py-0.5 rounded-full theme-text-accent font-semibold">
+                                                        {dayBlocks.length}{' '}
+                                                        {dayBlocks.length === 1
+                                                            ? 'bloque'
+                                                            : 'bloques'}
+                                                    </span>
                                                 </div>
-                                            ))}
-                                        </div>
 
-                                        {/* Columnas por Día */}
-                                        {WEEK_DAYS.map((day) => {
-                                            const dayBlocks = scheduleBlocksFlat.filter(
-                                                (b) => b.dayIndex === day.index
-                                            );
-
-                                            return (
-                                                <div
-                                                    key={day.index}
-                                                    className="relative border-r border-current/10 last:border-r-0"
-                                                >
-                                                    {/* Líneas horizontales por hora */}
-                                                    {displayHours.map((hour, idx) => (
-                                                        <div
-                                                            key={hour}
-                                                            style={{
-                                                                top: `${idx * HOUR_ROW_HEIGHT}px`,
-                                                                height: `${HOUR_ROW_HEIGHT}px`,
-                                                            }}
-                                                            className="absolute left-0 right-0 border-t border-current/10 pointer-events-none"
-                                                        />
-                                                    ))}
-
-                                                    {/* Bloques de clase */}
-                                                    {dayBlocks.map((entry) => {
-                                                        const topPx =
-                                                            ((entry.startMin - startHour * 60) /
-                                                                60) *
-                                                            HOUR_ROW_HEIGHT;
-                                                        const heightPx = Math.max(
-                                                            38,
-                                                            ((entry.endMin - entry.startMin) / 60) *
-                                                                HOUR_ROW_HEIGHT -
-                                                                4
-                                                        );
-                                                        const hasConflict = conflictKeys.has(
-                                                            entry.blockKey
-                                                        );
-
-                                                        return (
-                                                            <button
-                                                                key={entry.blockKey}
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    setSelectedEntry(entry)
-                                                                }
-                                                                style={{
-                                                                    top: `${topPx + 2}px`,
-                                                                    height: `${heightPx}px`,
-                                                                    borderLeftColor: hasConflict
-                                                                        ? '#FB7185'
-                                                                        : entry.colorHex,
-                                                                    backgroundColor: hasConflict
-                                                                        ? 'rgba(244, 63, 94, 0.24)'
-                                                                        : `${entry.colorHex}26`,
-                                                                }}
-                                                                className={`absolute left-1 right-1 rounded-xl border border-current/15 border-l-4 px-2 py-1.5 text-left overflow-hidden flex flex-col justify-between cursor-pointer transition-transform hover:scale-[1.02] hover:z-20 shadow-sm ${
-                                                                    hasConflict
-                                                                        ? 'ring-1 ring-rose-400'
-                                                                        : ''
-                                                                }`}
-                                                            >
-                                                                <div className="min-w-0">
-                                                                    <div className="flex items-center justify-between gap-1">
-                                                                        <span className="text-[10px] font-semibold theme-text-primary truncate">
+                                                {dayBlocks.length === 0 ? (
+                                                    <p className="py-8 text-center text-xs sm:text-sm theme-text-secondary font-normal">
+                                                        Día libre de carga académica.
+                                                    </p>
+                                                ) : (
+                                                    <div className="space-y-3">
+                                                        {dayBlocks.map((entry) => {
+                                                            const hasConflict = conflictKeys.has(
+                                                                entry.blockKey
+                                                            );
+                                                            return (
+                                                                <button
+                                                                    key={entry.blockKey}
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setSelectedEntry(entry)
+                                                                    }
+                                                                    style={{
+                                                                        borderLeftColor: hasConflict
+                                                                            ? undefined
+                                                                            : entry.colorHex,
+                                                                    }}
+                                                                    className={`w-full text-left p-4 rounded-2xl border border-l-4 space-y-2 cursor-pointer transition-all hover:translate-y-[-1px] ${
+                                                                        hasConflict
+                                                                            ? 'sch-grid-block-conflict'
+                                                                            : 'sch-grid-block'
+                                                                    }`}
+                                                                >
+                                                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                                        <span className="text-xs font-semibold uppercase tracking-wider theme-text-accent flex items-center gap-1.5">
+                                                                            {hasConflict && (
+                                                                                <AlertTriangle
+                                                                                    size={13}
+                                                                                />
+                                                                            )}
                                                                             {
                                                                                 entry.section
                                                                                     .subject?.code
-                                                                            }
-                                                                        </span>
-                                                                        <span className="text-[9px] theme-text-secondary shrink-0">
+                                                                            }{' '}
+                                                                            · Sec.{' '}
                                                                             {
                                                                                 entry.section
                                                                                     .sectionCode
                                                                             }
                                                                         </span>
+                                                                        <span className="sch-chip px-2.5 py-0.5 rounded-lg text-xs font-semibold theme-text-primary inline-flex items-center gap-1.5">
+                                                                            <Clock size={12} />
+                                                                            {entry.startTime}–
+                                                                            {entry.endTime}
+                                                                        </span>
                                                                     </div>
-                                                                    <p className="text-[10px] theme-text-primary font-normal leading-tight line-clamp-2 mt-0.5">
-                                                                        {entry.section.subject?.name}
+
+                                                                    <p className="text-sm font-semibold theme-text-primary leading-snug">
+                                                                        {
+                                                                            entry.section.subject
+                                                                                ?.name
+                                                                        }
                                                                     </p>
-                                                                </div>
 
-                                                                <div className="flex items-center justify-between gap-1 text-[9px] theme-text-secondary mt-0.5">
-                                                                    <span className="truncate">
-                                                                        {entry.startTime}–
-                                                                        {entry.endTime}
-                                                                    </span>
-                                                                    <span className="truncate max-w-[65px] theme-text-accent font-medium">
-                                                                        {entry.classroom}
-                                                                    </span>
-                                                                </div>
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                                                                    <div className="flex items-center justify-between gap-2 text-xs theme-text-secondary font-normal pt-1 border-t border-current/10">
+                                                                        <span className="flex items-center gap-1.5 truncate">
+                                                                            <MapPin
+                                                                                size={13}
+                                                                                className="theme-text-accent shrink-0"
+                                                                            />
+                                                                            <span className="truncate">
+                                                                                {entry.classroom}
+                                                                            </span>
+                                                                        </span>
+                                                                        <span className="truncate">
+                                                                            {isTeacher
+                                                                                ? `${entry.section.enrolledCount}/${entry.section.capacity} alumnos`
+                                                                                : entry.section
+                                                                                      .teacher
+                                                                                      ?.fullName ||
+                                                                                  'Por asignar'}
+                                                                        </span>
+                                                                    </div>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
-                            </div>
-                        ) : (
-                            /* --- VISTA AGENDA POR DÍA --- */
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {WEEK_DAYS.map((day) => {
-                                    const dayBlocks = scheduleBlocksFlat.filter(
-                                        (b) => b.dayIndex === day.index
-                                    );
-                                    if (dayBlocks.length === 0) return null;
-
-                                    return (
-                                        <div
-                                            key={day.index}
-                                            className="apple-card rounded-2xl p-4 space-y-3 border border-current/10"
-                                        >
-                                            <div className="flex items-center justify-between pb-2 border-b border-current/10">
-                                                <h4 className="text-xs uppercase tracking-widest font-semibold theme-text-primary">
-                                                    {day.label}
-                                                </h4>
-                                                <span className="glass-pill text-[10px] px-2.5 py-0.5 rounded-full theme-text-accent">
-                                                    {dayBlocks.length}{' '}
-                                                    {dayBlocks.length === 1 ? 'bloque' : 'bloques'}
-                                                </span>
-                                            </div>
-
-                                            <div className="space-y-2.5">
-                                                {dayBlocks.map((entry) => {
-                                                    const hasConflict = conflictKeys.has(
-                                                        entry.blockKey
-                                                    );
-                                                    return (
-                                                        <button
-                                                            key={entry.blockKey}
-                                                            type="button"
-                                                            onClick={() => setSelectedEntry(entry)}
-                                                            style={{
-                                                                borderLeftColor: hasConflict
-                                                                    ? '#FB7185'
-                                                                    : entry.colorHex,
-                                                            }}
-                                                            className="w-full text-left glass-pill p-3.5 rounded-xl border-l-4 space-y-1.5 cursor-pointer hover:border-current/35 transition-all"
-                                                        >
-                                                            <div className="flex items-center justify-between gap-2">
-                                                                <span className="text-[10px] font-semibold uppercase tracking-wider theme-text-accent">
-                                                                    {entry.section.subject?.code} ·
-                                                                    Sec. {entry.section.sectionCode}
-                                                                </span>
-                                                                <span className="text-[11px] font-semibold theme-text-primary flex items-center gap-1">
-                                                                    <Clock size={11} />
-                                                                    {entry.startTime}–
-                                                                    {entry.endTime}
-                                                                </span>
-                                                            </div>
-                                                            <p className="text-xs font-semibold theme-text-primary leading-snug">
-                                                                {entry.section.subject?.name}
-                                                            </p>
-                                                            <div className="flex items-center justify-between gap-2 text-[11px] theme-text-secondary font-normal">
-                                                                <span className="flex items-center gap-1 truncate">
-                                                                    <MapPin
-                                                                        size={11}
-                                                                        className="theme-text-accent shrink-0"
-                                                                    />
-                                                                    {entry.classroom}
-                                                                </span>
-                                                                <span className="truncate">
-                                                                    {isTeacher
-                                                                        ? `${entry.section.enrolledCount}/${entry.section.capacity} alumnos`
-                                                                        : entry.section.teacher
-                                                                              ?.fullName ||
-                                                                          'Por asignar'}
-                                                                </span>
-                                                            </div>
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
                             </div>
                         )}
                     </div>
                 </>
             )}
 
-            {/* 5. Modal Portalizado de Detalle de Sección */}
+            {/* 5. Modal Portalizado de Detalle de Sección (Bottom Sheet en móvil / Modal en escritorio) */}
             {selectedEntry &&
                 createPortal(
                     <div
-                        className="fixed inset-0 nautilus-modal-overlay z-[120] flex items-center justify-center p-4"
+                        className="fixed inset-0 nautilus-modal-overlay z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4"
                         onClick={() => setSelectedEntry(null)}
                     >
                         <div
-                            className="nautilus-modal rounded-[2.5rem] w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
+                            className="nautilus-modal rounded-t-[2rem] sm:rounded-[2.5rem] w-full sm:max-w-lg overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh]"
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div
-                                className="h-2 w-full"
+                                className="h-1.5 w-full shrink-0"
                                 style={{ backgroundColor: selectedEntry.colorHex }}
                             />
-                            <div className="p-6 md:p-7 border-b border-current/10 flex justify-between items-start gap-3">
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                                        <span className="glass-pill text-[10px] uppercase tracking-widest px-2.5 py-0.5 rounded-md theme-text-accent font-semibold">
-                                            {selectedEntry.section.subject?.code}
-                                        </span>
-                                        <span className="glass-pill text-[10px] uppercase px-2 py-0.5 rounded-md theme-text-secondary">
-                                            Sección {selectedEntry.section.sectionCode}
-                                        </span>
-                                        <span className="glass-pill text-[10px] uppercase px-2 py-0.5 rounded-md theme-text-secondary">
-                                            {selectedEntry.section.subject?.credits} UC
-                                        </span>
+                            <div className="px-6 pt-4 pb-5 sm:p-7 border-b border-current/10 shrink-0 space-y-3">
+                                <div className="w-10 h-1 rounded-full bg-current opacity-20 mx-auto sm:hidden" />
+
+                                <div className="flex justify-between items-start gap-3">
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap mb-1.5">
+                                            <span className="sch-pill-strong border text-[11px] uppercase tracking-widest px-2.5 py-0.5 rounded-md font-semibold">
+                                                {selectedEntry.section.subject?.code}
+                                            </span>
+                                            <span className="sch-chip text-[11px] uppercase px-2.5 py-0.5 rounded-md theme-text-secondary font-semibold">
+                                                Sección {selectedEntry.section.sectionCode}
+                                            </span>
+                                            <span className="sch-chip text-[11px] uppercase px-2.5 py-0.5 rounded-md theme-text-secondary font-semibold">
+                                                {selectedEntry.section.subject?.credits} UC
+                                            </span>
+                                        </div>
+                                        <h3 className="text-xl font-semibold theme-text-primary leading-snug">
+                                            {selectedEntry.section.subject?.name}
+                                        </h3>
                                     </div>
-                                    <h3 className="text-xl font-semibold theme-text-primary leading-snug">
-                                        {selectedEntry.section.subject?.name}
-                                    </h3>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedEntry(null)}
+                                        className="apple-btn-glass w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                                        aria-label="Cerrar"
+                                    >
+                                        <X size={18} />
+                                    </button>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedEntry(null)}
-                                    className="apple-btn-glass w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
-                                >
-                                    <X size={18} />
-                                </button>
                             </div>
 
-                            <div className="p-6 md:p-7 space-y-5 overflow-y-auto custom-scrollbar text-xs">
+                            <div className="p-6 sm:p-7 space-y-5 overflow-y-auto custom-scrollbar text-sm flex-1 min-h-0">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div className="apple-card p-4 rounded-2xl">
-                                        <p className="text-[10px] uppercase theme-text-secondary flex items-center gap-1.5">
-                                            <UserIcon size={12} className="theme-text-accent" />
+                                    <div className="sch-surface-soft p-4 rounded-2xl">
+                                        <p className="text-[11px] uppercase tracking-wider theme-text-secondary flex items-center gap-1.5">
+                                            <UserIcon size={13} className="theme-text-accent" />
                                             Docente Titular
                                         </p>
-                                        <p className="font-semibold theme-text-primary mt-1">
+                                        <p className="font-semibold theme-text-primary mt-1 text-sm">
                                             {selectedEntry.section.teacher?.fullName ||
                                                 'Por asignar'}
                                         </p>
                                     </div>
 
-                                    <div className="apple-card p-4 rounded-2xl">
-                                        <p className="text-[10px] uppercase theme-text-secondary flex items-center gap-1.5">
-                                            <Users size={12} className="theme-text-accent" />
+                                    <div className="sch-surface-soft p-4 rounded-2xl">
+                                        <p className="text-[11px] uppercase tracking-wider theme-text-secondary flex items-center gap-1.5">
+                                            <Users size={13} className="theme-text-accent" />
                                             Cupo / Inscritos
                                         </p>
-                                        <p className="font-semibold theme-text-primary mt-1">
+                                        <p className="font-semibold theme-text-primary mt-1 text-sm">
                                             {selectedEntry.section.enrolledCount ?? 0} /{' '}
                                             {selectedEntry.section.capacity ?? 40} estudiantes
                                         </p>
                                     </div>
                                 </div>
 
-                                <div className="space-y-2">
-                                    <p className="text-[10px] uppercase tracking-widest theme-text-secondary">
+                                <div className="space-y-2.5">
+                                    <p className="text-[11px] uppercase tracking-widest theme-text-secondary font-semibold">
                                         Todos los Bloques de esta Sección
                                     </p>
                                     {normalizeScheduleBlocks(
@@ -1213,11 +1610,11 @@ const Schedule = () => {
                                     ).map((b) => (
                                         <div
                                             key={b.id}
-                                            className="glass-pill px-4 py-3 rounded-xl flex items-center justify-between gap-2"
+                                            className="sch-surface-soft px-4 py-3 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm"
                                         >
                                             <span className="flex items-center gap-2">
                                                 <Clock
-                                                    size={13}
+                                                    size={14}
                                                     className="theme-text-accent shrink-0"
                                                 />
                                                 <strong className="theme-text-primary">
@@ -1227,55 +1624,273 @@ const Schedule = () => {
                                                     {b.startTime} – {b.endTime}
                                                 </span>
                                             </span>
-                                            <span className="theme-text-accent flex items-center gap-1">
-                                                <MapPin size={12} /> {b.classroom}
+                                            <span className="theme-text-accent font-semibold flex items-center gap-1 text-xs">
+                                                <MapPin size={13} /> {b.classroom}
                                             </span>
                                         </div>
                                     ))}
                                 </div>
+                            </div>
 
-                                <div className="flex gap-3 pt-2 border-t border-current/10">
+                            <div className="px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 border-t border-current/10 flex flex-col-reverse sm:flex-row gap-3 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedEntry(null)}
+                                    className="apple-btn-glass flex-1 py-3.5 rounded-2xl text-xs uppercase tracking-wider font-semibold cursor-pointer"
+                                >
+                                    Cerrar
+                                </button>
+                                {!mockupMode ? (
                                     <button
                                         type="button"
-                                        onClick={() => setSelectedEntry(null)}
-                                        className="apple-btn-glass flex-1 py-3 rounded-2xl text-xs uppercase tracking-wider cursor-pointer"
+                                        onClick={() => {
+                                            const id = selectedEntry.section.sectionId;
+                                            setSelectedEntry(null);
+                                            navigate('/app/aula-virtual', {
+                                                state: { sectionId: id },
+                                            });
+                                        }}
+                                        className="apple-btn-primary flex-1 py-3.5 rounded-2xl text-xs uppercase tracking-wider font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                                     >
-                                        Cerrar
+                                        <span>Ir al Aula Virtual</span>
+                                        <ArrowUpRight size={15} />
                                     </button>
-                                    {!mockupMode ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                const id = selectedEntry.section.sectionId;
-                                                setSelectedEntry(null);
-                                                navigate('/app/aula-virtual', {
-                                                    state: { sectionId: id },
-                                                });
-                                            }}
-                                            className="apple-btn-primary flex-1 py-3 rounded-2xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
-                                        >
-                                            <span>Ir al Aula Virtual</span>
-                                            <ArrowUpRight size={15} />
-                                        </button>
-                                    ) : (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                handleToggleMockupSection(selectedEntry.section);
-                                                setSelectedEntry(null);
-                                            }}
-                                            className="flex-1 py-3 rounded-2xl text-xs uppercase tracking-wider font-semibold bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                                        >
-                                            <Trash2 size={14} />
-                                            <span>Quitar de Maqueta</span>
-                                        </button>
-                                    )}
-                                </div>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            handleToggleMockupSection(selectedEntry.section);
+                                            setSelectedEntry(null);
+                                        }}
+                                        className="apple-btn-primary flex-1 py-3.5 rounded-2xl text-xs uppercase tracking-wider font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                                    >
+                                        <Trash2 size={14} />
+                                        <span>Quitar de Maqueta</span>
+                                    </button>
+                                )}
                             </div>
                         </div>
                     </div>,
                     document.body
                 )}
+
+            {/* Paleta Oficial Nautilus (Navy, Sapphire, Taupe, Champagne, Ivory) */}
+            <style>{`
+                .sch-board-shell {
+                    background: var(--glass-panel-bg);
+                    backdrop-filter: blur(22px) saturate(160%);
+                    -webkit-backdrop-filter: blur(22px) saturate(160%);
+                    border: 1px solid var(--glass-border);
+                    box-shadow:
+                        0 20px 40px -12px var(--glass-shadow),
+                        inset 0 1px 1px 0 var(--glass-highlight);
+                    transition: background-color 0.2s ease, border-color 0.2s ease;
+                }
+
+                .sch-surface-soft {
+                    background: rgba(59, 80, 125, 0.2);
+                    border: 1px solid rgba(190, 183, 167, 0.18);
+                }
+                [data-theme="light"] .sch-surface-soft {
+                    background: rgba(231, 226, 206, 0.42);
+                    border: 1px solid rgba(17, 34, 80, 0.12);
+                }
+
+                .sch-chip {
+                    background: var(--glass-pill-bg);
+                    border: 1px solid var(--glass-border);
+                }
+
+                .sch-pill-strong {
+                    background: #E7E2CE;
+                    border-color: #E7E2CE;
+                    color: #112250;
+                }
+                [data-theme="light"] .sch-pill-strong {
+                    background: #112250;
+                    border-color: #112250;
+                    color: #F5F4F0;
+                }
+
+                .sch-pill-soft {
+                    background: rgba(59, 80, 125, 0.3);
+                    border-color: rgba(190, 183, 167, 0.32);
+                    color: #F5F4F0;
+                }
+                [data-theme="light"] .sch-pill-soft {
+                    background: rgba(231, 226, 206, 0.65);
+                    border-color: rgba(17, 34, 80, 0.22);
+                    color: #112250;
+                }
+
+                .sch-progress-bar {
+                    background: linear-gradient(90deg, #3B507D 0%, #E7E2CE 100%);
+                }
+                [data-theme="light"] .sch-progress-bar {
+                    background: linear-gradient(90deg, #3B507D 0%, #112250 100%);
+                }
+
+                .sch-status-ok {
+                    background: rgba(59, 80, 125, 0.28);
+                    border-color: rgba(231, 226, 206, 0.32);
+                    color: #E7E2CE;
+                }
+                [data-theme="light"] .sch-status-ok {
+                    background: rgba(231, 226, 206, 0.62);
+                    border-color: rgba(17, 34, 80, 0.25);
+                    color: #112250;
+                }
+
+                .sch-status-conflict {
+                    background: #E7E2CE;
+                    border-color: #F5F4F0;
+                    color: #112250;
+                }
+                [data-theme="light"] .sch-status-conflict {
+                    background: #112250;
+                    border-color: #112250;
+                    color: #F5F4F0;
+                }
+
+                .sch-conflict-banner {
+                    background: rgba(231, 226, 206, 0.16);
+                    border-color: rgba(231, 226, 206, 0.5);
+                    color: #F5F4F0;
+                }
+                [data-theme="light"] .sch-conflict-banner {
+                    background: rgba(17, 34, 80, 0.1);
+                    border-color: rgba(17, 34, 80, 0.38);
+                    color: #112250;
+                }
+
+                .sch-feedback-ok {
+                    background: rgba(59, 80, 125, 0.38);
+                    border-color: rgba(231, 226, 206, 0.45);
+                    color: #F5F4F0;
+                }
+                [data-theme="light"] .sch-feedback-ok {
+                    background: rgba(231, 226, 206, 0.72);
+                    border-color: rgba(17, 34, 80, 0.32);
+                    color: #112250;
+                }
+
+                .sch-feedback-alert {
+                    background: rgba(190, 183, 167, 0.16);
+                    border-color: rgba(231, 226, 206, 0.5);
+                    color: #F5F4F0;
+                }
+                [data-theme="light"] .sch-feedback-alert {
+                    background: rgba(17, 34, 80, 0.1);
+                    border-color: rgba(17, 34, 80, 0.35);
+                    color: #112250;
+                }
+
+                .sch-card-idle {
+                    background: var(--glass-card-bg);
+                    border-color: var(--glass-border);
+                }
+                .sch-card-idle:hover {
+                    background: var(--glass-card-hover);
+                    border-color: var(--glass-border-hover);
+                }
+
+                .sch-card-selected {
+                    background: rgba(59, 80, 125, 0.34);
+                    border-color: rgba(231, 226, 206, 0.48);
+                    box-shadow: 0 12px 24px -12px rgba(8, 16, 38, 0.45);
+                }
+                [data-theme="light"] .sch-card-selected {
+                    background: rgba(231, 226, 206, 0.58);
+                    border-color: rgba(17, 34, 80, 0.35);
+                    box-shadow: 0 10px 22px -12px rgba(17, 34, 80, 0.16);
+                }
+
+                .sch-accent-bar {
+                    background: #E7E2CE;
+                }
+                [data-theme="light"] .sch-accent-bar {
+                    background: #112250;
+                }
+
+                .sch-check-active {
+                    background: #E7E2CE;
+                    color: #112250;
+                }
+                [data-theme="light"] .sch-check-active {
+                    background: #112250;
+                    color: #F5F4F0;
+                }
+
+                .sch-drawer {
+                    background: rgba(17, 34, 80, 0.42);
+                }
+                [data-theme="light"] .sch-drawer {
+                    background: rgba(245, 244, 240, 0.8);
+                }
+
+                .sch-section-row {
+                    background: rgba(59, 80, 125, 0.22);
+                    border-color: rgba(190, 183, 167, 0.2);
+                }
+                .sch-section-row:hover {
+                    background: rgba(59, 80, 125, 0.36);
+                    border-color: rgba(231, 226, 206, 0.4);
+                }
+                [data-theme="light"] .sch-section-row {
+                    background: rgba(231, 226, 206, 0.45);
+                    border-color: rgba(17, 34, 80, 0.15);
+                }
+                [data-theme="light"] .sch-section-row:hover {
+                    background: rgba(231, 226, 206, 0.72);
+                    border-color: rgba(17, 34, 80, 0.32);
+                }
+
+                .sch-section-row-active {
+                    background: rgba(59, 80, 125, 0.42);
+                    border-color: rgba(231, 226, 206, 0.55);
+                }
+                [data-theme="light"] .sch-section-row-active {
+                    background: rgba(231, 226, 206, 0.78);
+                    border-color: rgba(17, 34, 80, 0.42);
+                }
+
+                .sch-grid-block {
+                    background: rgba(59, 80, 125, 0.34);
+                    border-color: rgba(231, 226, 206, 0.22);
+                }
+                [data-theme="light"] .sch-grid-block {
+                    background: rgba(245, 244, 240, 0.9);
+                    border-color: rgba(17, 34, 80, 0.16);
+                }
+
+                .sch-grid-block-conflict {
+                    background: rgba(231, 226, 206, 0.22);
+                    border-color: #E7E2CE;
+                    border-left-color: #E7E2CE;
+                    border-style: dashed;
+                    border-left-style: solid;
+                }
+                [data-theme="light"] .sch-grid-block-conflict {
+                    background: rgba(17, 34, 80, 0.12);
+                    border-color: #112250;
+                    border-left-color: #112250;
+                    border-style: dashed;
+                    border-left-style: solid;
+                }
+
+                .sch-action-subtle {
+                    color: #BEB7A7;
+                }
+                .sch-action-subtle:hover {
+                    color: #F5F4F0;
+                }
+                [data-theme="light"] .sch-action-subtle {
+                    color: #3B507D;
+                }
+                [data-theme="light"] .sch-action-subtle:hover {
+                    color: #112250;
+                }
+            `}</style>
         </div>
     );
 };
