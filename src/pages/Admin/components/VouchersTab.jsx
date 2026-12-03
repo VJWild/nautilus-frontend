@@ -706,7 +706,7 @@ const VouchersTab = ({ onCountChange, showFeedback }) => {
                                         Control de Estudios · Registro Validado
                                     </span>
                                     <h3 className="text-2xl md:text-3xl font-semibold theme-text-primary">
-                                        Emitir Voucher de Onboarding
+                                        Emitir Voucher de Registro
                                     </h3>
                                 </div>
                                 <button
