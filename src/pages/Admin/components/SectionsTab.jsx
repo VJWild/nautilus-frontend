@@ -578,9 +578,9 @@ const SectionsTab = ({
                                                     </p>
                                                 </div>
                                             ) : (
-                                                <span className="glass-pill text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-lg text-amber-300">
-                                                        Por asignar
-                                                    </span>
+                                                <span className="sec-badge-unassigned border text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-lg">
+                                                    Por asignar
+                                                </span>
                                             )}
                                         </td>
                                         <td className="px-6 py-4">
@@ -621,7 +621,7 @@ const SectionsTab = ({
                                                 </button>
                                                 <button
                                                     onClick={() => handleDeleteSection(sec)}
-                                                    className="apple-btn-glass p-2 rounded-xl text-rose-300 cursor-pointer"
+                                                    className="apple-btn-glass p-2 rounded-xl sec-action-remove cursor-pointer"
                                                     title="Eliminar sección"
                                                 >
                                                     <Trash2 size={16} />
@@ -968,7 +968,7 @@ const SectionsTab = ({
                                                     type="button"
                                                     disabled={sectionForm.scheduleBlocks.length === 1}
                                                     onClick={() => handleRemoveBlock(idx)}
-                                                    className="apple-btn-glass p-2.5 rounded-xl text-rose-300 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                                                    className="apple-btn-glass p-2.5 rounded-xl sec-action-remove cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                                                     title="Quitar bloque"
                                                 >
                                                     <Trash2 size={15} />
@@ -997,6 +997,32 @@ const SectionsTab = ({
                     </div>
                 </div>
             )}
+
+            <style>{`
+                .sec-badge-unassigned {
+                    background: rgba(59, 80, 125, 0.28);
+                    border-color: rgba(190, 183, 167, 0.34);
+                    color: #E7E2CE;
+                }
+                [data-theme="light"] .sec-badge-unassigned {
+                    background: rgba(231, 226, 206, 0.65);
+                    border-color: rgba(17, 34, 80, 0.24);
+                    color: #112250;
+                }
+
+                .sec-action-remove {
+                    color: #BEB7A7;
+                }
+                .sec-action-remove:hover {
+                    color: #F5F4F0;
+                }
+                [data-theme="light"] .sec-action-remove {
+                    color: #3B507D;
+                }
+                [data-theme="light"] .sec-action-remove:hover {
+                    color: #112250;
+                }
+            `}</style>
         </div>
     );
 };
