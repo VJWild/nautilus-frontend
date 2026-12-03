@@ -925,7 +925,7 @@ const Enrollment = () => {
                                             Confirmar Inscripción
                                         </h3>
                                         <p className="text-xs theme-text-secondary font-normal">
-                                            Verifica tus asignaturas y la distribución semanal antes de enviar tu solicitud definitiva.
+                                            Verifica tus asignaturas y la distribución semanal antes de enviar tu solicitud.
                                         </p>
                                     </div>
                                     <button
@@ -1168,7 +1168,7 @@ const Enrollment = () => {
                                     <span>
                                         {submitting
                                             ? 'Procesando inscripción...'
-                                            : 'Confirmar Inscripción Definitiva'}
+                                            : 'Confirmar Inscripción'}
                                     </span>
                                 </button>
                             </div>
