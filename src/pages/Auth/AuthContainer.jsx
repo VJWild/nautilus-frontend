@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-    Anchor,
     User,
     Lock,
     Mail,
@@ -19,16 +18,17 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 
 const FloatingInput = ({
-    label,
-    name,
-    type = 'text',
-    icon: Icon,
-    value,
-    onChange,
-    required = false,
-}) => (
-    <div className="relative mb-4">
-        <div className="absolute left-4 top-1/2 -translate-y-1/2 theme-text-secondary transition-colors z-10 pointer-events-none">
+                           label,
+                           name,
+                           type = 'text',
+                           icon: Icon,
+                           value,
+                           onChange,
+                           required = false,
+                           rightElement = null,
+                       }) => (
+    <div className="relative w-full">
+        <div className="absolute left-4 top-1/2 -translate-y-1/2 flex items-center justify-center theme-text-secondary transition-colors z-10 pointer-events-none">
             {Icon && <Icon size={18} />}
         </div>
         <input
@@ -38,11 +38,22 @@ const FloatingInput = ({
             onChange={onChange}
             placeholder=" "
             required={required}
-            className="nautilus-input peer w-full pl-12 pr-4 py-3.5 rounded-2xl outline-none font-semibold text-sm placeholder-transparent"
+            className={`nautilus-input peer w-full h-[52px] pl-11 ${
+                rightElement ? 'pr-11' : 'pr-4'
+            } rounded-2xl outline-none font-semibold text-sm leading-none placeholder-transparent`}
         />
-        <label className="nautilus-label absolute left-11 top-3.5 theme-text-secondary font-semibold transition-all pointer-events-none px-2 rounded-md peer-focus:-top-2.5 peer-focus:left-3 peer-focus:text-[10px] peer-focus:theme-text-accent peer-[:not(:placeholder-shown)]:-top-2.5 peer-[:not(:placeholder-shown)]:left-3 peer-[:not(:placeholder-shown)]:text-[10px] peer-[:not(:placeholder-shown)]:theme-text-accent uppercase tracking-widest">
+        <label
+            className={`nautilus-label absolute left-10 top-1/2 -translate-y-1/2 text-[11px] sm:text-xs leading-none theme-text-secondary font-semibold transition-all duration-200 pointer-events-none px-1.5 py-0.5 rounded-md whitespace-nowrap truncate ${
+                rightElement ? 'max-w-[calc(100%-5.25rem)]' : 'max-w-[calc(100%-3.5rem)]'
+            } peer-focus:top-0 peer-focus:-translate-y-1/2 peer-focus:left-3.5 peer-focus:text-[10px] peer-focus:max-w-[calc(100%-1.75rem)] peer-focus:theme-text-accent peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:-translate-y-1/2 peer-[:not(:placeholder-shown)]:left-3.5 peer-[:not(:placeholder-shown)]:text-[10px] peer-[:not(:placeholder-shown)]:max-w-[calc(100%-1.75rem)] peer-[:not(:placeholder-shown)]:theme-text-accent uppercase tracking-wider sm:tracking-widest`}
+        >
             {label}
         </label>
+        {rightElement && (
+            <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center z-20">
+                {rightElement}
+            </div>
+        )}
     </div>
 );
 
@@ -50,6 +61,8 @@ const AuthContainer = () => {
     const navigate = useNavigate();
     const { setSession } = useAuth();
     const { theme, toggleTheme } = useTheme();
+
+    const logoSrc = theme === 'light' ? '/logoazul.webp' : '/logoivory.webp';
 
     const [isLogin, setIsLogin] = useState(true);
     const [showLoginContent, setShowLoginContent] = useState(true);
@@ -162,7 +175,7 @@ const AuthContainer = () => {
     };
 
     return (
-        <div className="min-h-screen w-full bg-atmosphere flex flex-col justify-between p-6 md:p-10 relative overflow-hidden select-none">
+        <div className="min-h-screen w-full bg-atmosphere flex flex-col justify-between p-4 sm:p-6 md:p-10 relative overflow-hidden select-none">
             {/* Barra Superior con Botón Volver y Selector de Tema */}
             <header className="relative z-30 w-full max-w-5xl mx-auto flex items-center justify-between">
                 <button
@@ -203,9 +216,12 @@ const AuthContainer = () => {
                         </div>
 
                         <div className="space-y-6 my-auto">
-                            <div className="apple-card w-16 h-16 rounded-2xl flex items-center justify-center">
-                                <Anchor size={30} className="theme-text-accent" />
-                            </div>
+                            <img
+                                src={logoSrc}
+                                alt="Logo oficial Nautilus UMC"
+                                draggable={false}
+                                className="nautilus-logo w-24 h-24 object-contain pointer-events-none"
+                            />
 
                             <h2 className="text-3xl font-semibold leading-tight theme-text-primary">
                                 {isLogin ? '¡Hola de nuevo, Cadete!' : 'Únete a la Tripulación'}
@@ -235,13 +251,13 @@ const AuthContainer = () => {
                     {/* Panel de Formularios */}
                     <div
                         className={`flex-1 flex flex-col transition-all duration-700 ease-in-out overflow-y-auto overflow-x-hidden ${
-                            !isLogin ? 'md:-translate-x-[66.6%]' : ''
+                            !isLogin ? 'md:-translate-x-2/3' : ''
                         }`}
                     >
-                        <div className="max-w-md mx-auto w-full h-full flex flex-col px-8 py-10 md:py-12 justify-center">
+                        <div className="max-w-md mx-auto w-full flex-1 flex flex-col px-5 sm:px-8 py-8 sm:py-10 md:py-12 justify-center">
                             {showLoginContent ? (
-                                <form onSubmit={handleAction} className="my-auto space-y-2">
-                                    <div className="mb-8 text-center md:text-left">
+                                <form onSubmit={handleAction} className="my-auto w-full space-y-4">
+                                    <div className="mb-6 text-center md:text-left">
                                         <h1 className="text-3xl sm:text-4xl font-semibold theme-text-primary tracking-tight">
                                             Iniciar Sesión
                                         </h1>
@@ -256,7 +272,7 @@ const AuthContainer = () => {
                                         required
                                     />
 
-                                    <div className="relative">
+                                    <div className="relative w-full">
                                         <FloatingInput
                                             label="Contraseña"
                                             name="password"
@@ -265,15 +281,18 @@ const AuthContainer = () => {
                                             value={formData.password}
                                             onChange={handleChange}
                                             required
+                                            rightElement={
+                                                <button
+                                                    type="button"
+                                                    onMouseEnter={() => setShowPassInfo(true)}
+                                                    onMouseLeave={() => setShowPassInfo(false)}
+                                                    onClick={() => setShowPassInfo((prev) => !prev)}
+                                                    className="flex items-center justify-center theme-text-secondary hover:opacity-100 opacity-70 transition-opacity cursor-pointer"
+                                                >
+                                                    <Info size={18} />
+                                                </button>
+                                            }
                                         />
-                                        <button
-                                            type="button"
-                                            onMouseEnter={() => setShowPassInfo(true)}
-                                            onMouseLeave={() => setShowPassInfo(false)}
-                                            className="absolute right-4 top-3.5 theme-text-secondary hover:opacity-100 opacity-70 transition-opacity z-10 cursor-pointer"
-                                        >
-                                            <Info size={18} />
-                                        </button>
 
                                         {showPassInfo && (
                                             <div className="absolute right-0 bottom-full mb-2 w-64 glass-panel p-4 rounded-2xl z-50 text-left">
@@ -290,7 +309,7 @@ const AuthContainer = () => {
                                         )}
                                     </div>
 
-                                    <div className="flex justify-end pb-4">
+                                    <div className="flex justify-end pb-2">
                                         <button
                                             type="button"
                                             className="text-xs theme-text-secondary hover:underline cursor-pointer"
@@ -338,7 +357,7 @@ const AuthContainer = () => {
                                     </div>
                                 </form>
                             ) : (
-                                <form onSubmit={handleAction} className="my-auto space-y-2">
+                                <form onSubmit={handleAction} className="my-auto w-full space-y-4">
                                     <div className="mb-5 text-center md:text-left">
                                         <p className="text-[11px] uppercase tracking-[0.22em] theme-text-secondary mb-1">
                                             Paso 1 • Comprobante y Credenciales
@@ -348,7 +367,7 @@ const AuthContainer = () => {
                                         </h1>
                                     </div>
 
-                                    <div>
+                                    <div className="space-y-4 w-full">
                                         <FloatingInput
                                             label="Código de Verificación (Voucher)"
                                             name="verificationCode"
@@ -438,6 +457,12 @@ const AuthContainer = () => {
 
             {/* Estilos adaptables al Modo Claro / Oscuro para Inputs y Panel Lateral */}
             <style>{`
+                .nautilus-logo {
+                    filter: drop-shadow(0 10px 22px rgba(8, 16, 38, 0.4));
+                }
+                [data-theme="light"] .nautilus-logo {
+                    filter: drop-shadow(0 8px 18px rgba(17, 34, 80, 0.16));
+                }
                 .nautilus-side-panel {
                     background: rgba(17, 34, 80, 0.55);
                     border-left: 1px solid var(--glass-border);
